@@ -6,7 +6,7 @@ export const LOCALE = { en: 'en-US', ko: 'ko-KR', ja: 'ja-JP', zh: 'zh-CN' };
 export const DICT = {
   en: {
     pocket: 'Pocket it', pocketed: 'Pocketed ✓', pocketTip: 'Save this answer to pockénotes', pickFolder: 'Choose a folder', saveTo: 'Save to', topLevel: 'Top level',
-    saved: 'Saved', already: 'Already in your notes', reloadPage: 'The extension was updated. Please reload this page.',
+    saved: 'Saved', updated: 'Updated the saved note', sourcesLost: 'Saved, but {n} source chip(s) hide more links than could be read.', already: 'Already in your notes', reloadPage: 'The extension was updated. Please reload this page.',
     readFail: 'Could not read this answer. Select the text, right-click, and choose "Save selection to pockénotes".', nothing: 'There is no text to save in this answer.', saveFail: 'Could not save: {e}',
     mathLost: 'Saved, but the source of {n} formula(s) was not found. For this answer, use the site\'s copy button and then Paste in pockénotes.', partial: 'This answer is still being written, so only the part so far was saved.',
     ctxSave: 'Save selection to pockénotes', clipEmpty: 'The clipboard is empty', clipEmptyMsg: 'Press the copy button on an answer first.', clipSaved: 'Saved to pockénotes', clipboard: 'Clipboard',
@@ -21,7 +21,7 @@ export const DICT = {
   },
   ko: {
     pocket: '담기', pocketed: '담음 ✓', pocketTip: '이 답변을 pockénotes에 저장', pickFolder: '폴더 고르기', saveTo: '저장할 폴더', topLevel: '맨 위',
-    saved: '저장했어요', already: '이미 저장된 답변이에요', reloadPage: '확장 프로그램이 업데이트됐어요. 이 페이지를 새로고침해 주세요.',
+    saved: '저장했어요', updated: '저장된 노트를 새로 고쳤어요', sourcesLost: '저장했지만 출처 {n}곳은 숨은 링크를 다 읽지 못했어요.', already: '이미 저장된 답변이에요', reloadPage: '확장 프로그램이 업데이트됐어요. 이 페이지를 새로고침해 주세요.',
     readFail: '이 답변을 읽지 못했어요. 글을 드래그한 뒤 오른쪽 클릭 → "선택한 부분을 pockénotes에 저장"을 써 주세요.', nothing: '저장할 글이 없는 답변이에요.', saveFail: '저장하지 못했어요: {e}',
     mathLost: '저장했지만 수식 {n}개는 원문을 찾지 못했어요. 이 답변은 사이트의 복사 버튼을 누른 뒤 pockénotes의 "붙여넣기"를 쓰는 편이 정확해요.', partial: '아직 작성 중인 답변이라 지금까지 나온 부분만 저장했어요.',
     ctxSave: '선택한 부분을 pockénotes에 저장', clipEmpty: '클립보드가 비어 있어요', clipEmptyMsg: '답변의 복사 버튼을 먼저 눌러 주세요.', clipSaved: 'pockénotes에 저장했어요', clipboard: '클립보드',
@@ -36,7 +36,7 @@ export const DICT = {
   },
   ja: {
     pocket: 'ポケットへ', pocketed: '保存済み ✓', pocketTip: 'この回答を pockénotes に保存', pickFolder: 'フォルダを選ぶ', saveTo: '保存先', topLevel: '一番上',
-    saved: '保存しました', already: 'すでに保存済みです', reloadPage: '拡張機能が更新されました。このページを再読み込みしてください。',
+    saved: '保存しました', updated: '保存済みのノートを更新しました', sourcesLost: '保存しましたが、出典 {n} か所は隠れたリンクをすべて読み取れませんでした。', already: 'すでに保存済みです', reloadPage: '拡張機能が更新されました。このページを再読み込みしてください。',
     readFail: 'この回答を読み取れませんでした。文章を選択し、右クリックから「選択部分を pockénotes に保存」を使ってください。', nothing: 'この回答には保存できる文章がありません。', saveFail: '保存できませんでした: {e}',
     mathLost: '保存しましたが、数式 {n} 個の元データが見つかりませんでした。この回答は、サイトのコピーボタンを押してから pockénotes の「貼り付け」を使うと正確です。', partial: '回答がまだ生成中のため、ここまでの部分だけを保存しました。',
     ctxSave: '選択部分を pockénotes に保存', clipEmpty: 'クリップボードが空です', clipEmptyMsg: '先に回答のコピーボタンを押してください。', clipSaved: 'pockénotes に保存しました', clipboard: 'クリップボード',
@@ -51,7 +51,7 @@ export const DICT = {
   },
   zh: {
     pocket: '收进口袋', pocketed: '已收好 ✓', pocketTip: '将此回答保存到 pockénotes', pickFolder: '选择文件夹', saveTo: '保存到', topLevel: '最上层',
-    saved: '已保存', already: '这条回答已经保存过了', reloadPage: '扩展已更新，请刷新此页面。',
+    saved: '已保存', updated: '已更新保存过的笔记', sourcesLost: '已保存，但有 {n} 处来源的隐藏链接未能全部读取。', already: '这条回答已经保存过了', reloadPage: '扩展已更新，请刷新此页面。',
     readFail: '无法读取这条回答。请选中文字，点击右键，选择"将所选内容保存到 pockénotes"。', nothing: '这条回答没有可保存的文字。', saveFail: '保存失败：{e}',
     mathLost: '已保存，但有 {n} 个公式找不到源代码。对于这条回答，先点网站的复制按钮，再用 pockénotes 的"粘贴"会更准确。', partial: '这条回答还在生成中，只保存了目前的部分。',
     ctxSave: '将所选内容保存到 pockénotes', clipEmpty: '剪贴板是空的', clipEmptyMsg: '请先点击回答的复制按钮。', clipSaved: '已保存到 pockénotes', clipboard: '剪贴板',

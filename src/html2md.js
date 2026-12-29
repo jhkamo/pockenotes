@@ -8,11 +8,18 @@ const LANGS = new Set('python py javascript js typescript ts jsx tsx java c cpp 
 const LANG_FIX = { 'c++': 'cpp', 'c#': 'csharp', 'plain text': 'text', plaintext: 'text', 코드: '' };
 
 export function htmlToMarkdown(root) {
-  const stats = { mathLost: 0 };
+  const stats = { mathLost: 0, sourcesLost: 0 };
   const doc = root.ownerDocument;
   const boxes = findBoxes(root);
 
   const isEl = (n) => n.nodeType === 1;
+  const live = root.isConnected;
+  root.dispatchEvent(new CustomEvent('pockenotes-sources', { bubbles: true })); // answered by sources.js, at once
+  const CHIP = '[data-pockenotes-sources]';
+  // A link whose inside is built from boxes is still one link in a sentence, unless it wraps real blocks of text.
+  const inlineLink = (a) => !!a && !boxes.has(a) && !a.querySelector('p,ul,ol,pre,table,blockquote,h1,h2,h3,h4,h5,h6,.katex-display');
+  const hasBlock = (n) => [...n.querySelectorAll(BLOCK_SEL)].some((b) => { const a = b.closest('a[href],' + CHIP); return !(a && root.contains(a) && inlineLink(a)); });
+  const sizeOf = (n) => { const r = live ? n.getBoundingClientRect() : null; return r && r.width ? [r.width, r.height] : [parseFloat(n.getAttribute('width')) || 0, parseFloat(n.getAttribute('height')) || 0]; };
   const skip = (n) => isEl(n) && !n.closest('.katex') && n.matches(SKIP);
 
   // ---- math ----
@@ -68,7 +75,29 @@ export function htmlToMarkdown(root) {
     for (const n of node.childNodes) out += inlineOne(n, ctx);
     return out;
   }
+  const cleanUrl = (h) => { try { const u = new URL(h, doc.baseURI); if (/chatgpt\.com/.test(u.searchParams.get('utm_source') || '')) { u.searchParams.delete('utm_source'); return u.href.replace(/\?$/, ''); } return u.href; } catch { return h; } };
+  const site = (u) => { try { return new URL(u).hostname.replace(/^www\./, ''); } catch { return 'source'; } };
+  function chip(n) { // "arXiv +2" becomes every source behind it
+    let list = []; try { list = JSON.parse(n.getAttribute('data-pockenotes-sources')); } catch {}
+    const l = list.map((s) => `[${esc(s.label || site(s.url)).replace(/[\[\]]/g, '')}](${url(cleanUrl(s.url))}${s.title ? ` "${s.title.replace(/["\\]/g, '’').replace(/\s+/g, ' ')}"` : ''})`);
+    return l.length ? ` (${l.join(', ')})` : '';
+  }
+  function drawing(n) { // a picture drawn on the page itself: keep it with the colors it has on screen
+    const [w, h] = sizeOf(n); if (!live || w < 80 || h < 40) return '';
+    if (n.tagName === 'CANVAS') { try { return `![](${n.toDataURL('image/png')})`; } catch { return ''; } }
+    const all = [n, ...n.querySelectorAll('*')]; if (all.length > 4000) return '*[image]*';
+    const c = n.cloneNode(true), copy = [c, ...c.querySelectorAll('*')];
+    const KEEP = ['fill', 'fill-opacity', 'stroke', 'stroke-width', 'stroke-dasharray', 'stroke-linecap', 'stroke-linejoin', 'stroke-opacity', 'opacity', 'font-family', 'font-size', 'font-weight', 'font-style', 'text-anchor', 'dominant-baseline', 'visibility', 'display'];
+    all.forEach((e, i) => { if (/^(style|script|defs|title|desc)$/i.test(e.tagName)) return; const cs = getComputedStyle(e); copy[i].setAttribute('style', KEEP.map((k) => `${k}:${cs.getPropertyValue(k)}`).join(';')); copy[i].removeAttribute('class'); });
+    c.style.color = getComputedStyle(n).color; c.setAttribute('xmlns', 'http://www.w3.org/2000/svg');
+    if (!c.getAttribute('viewBox')) c.setAttribute('viewBox', `0 0 ${w} ${h}`); c.setAttribute('width', Math.round(w)); c.setAttribute('height', Math.round(h));
+    return `![](data:image/svg+xml;charset=utf-8,${encodeURIComponent(new XMLSerializer().serializeToString(c)).replace(/[()']/g, (x) => '%' + x.charCodeAt(0).toString(16))})`;
+  }
+  const isDrawing = (n) => isEl(n) && /^(svg|canvas)$/i.test(n.tagName) && !n.closest('.katex,button,a[href],mjx-container');
+
   function inlineOne(n, ctx) {
+    if (isEl(n) && n.matches(CHIP)) return chip(n);
+    if (isDrawing(n)) return ctx.cell ? '' : drawing(n);
     if (n.nodeType === 3) return esc(n.nodeValue.replace(/[\u200b\ufeff]/g, '').replace(/\s+/g, ' '));
     if (!isEl(n) || skip(n)) return '';
     if (isDisplayMath(n)) return math(n, false);
@@ -91,13 +120,16 @@ export function htmlToMarkdown(root) {
         const h = n.getAttribute('href') || '', t = inline(n, ctx).trim();
         if (!t) return '';
         if (!h || /^(#|javascript:)/i.test(h)) return t;
-        let abs = h; try { abs = new URL(h, doc.baseURI).href; } catch {}
-        return `[${t}](${url(abs)})`;
+        const more = /^(.*\S)\s*\+\d+$/.exec(t); // "+2" whose sources stayed hidden
+        if (more && n.matches('[data-testid*="citation"]')) { stats.sourcesLost++; return ` ([${more[1]}](${url(cleanUrl(h))}))`; }
+        return `[${t.replace(/\s*\n\s*/g, ' ')}](${url(cleanUrl(h))})`;
       }
       case 'IMG': {
-        const s = n.currentSrc || n.src || '';
-        if (!/^(https?:|data:image)/.test(s)) return n.alt ? `*[image: ${esc(n.alt)}]*` : '*[image]*';
-        return `![${(n.alt || '').replace(/[\[\]\n]/g, ' ')}](${url(s)})`;
+        const s = n.currentSrc || n.src || '', [w, h] = sizeOf(n);
+        const icon = /favicon/i.test(s) || (w > 0 && w <= 40 && h <= 40);
+        if (icon) return n.alt && /\p{Extended_Pictographic}/u.test(n.alt) ? n.alt : ''; // a site icon says nothing in a note; an emoji does
+        if (!/^(https?:|blob:|data:image)/.test(s)) return n.alt ? `*[image: ${esc(n.alt)}]*` : '*[image]*';
+        return `![${(n.alt || '').replace(/[\[\]\n]/g, ' ')}](${url(s).replace(/'/g, '%27')})`;
       }
       case 'INPUT': return n.type === 'checkbox' ? (n.checked || n.hasAttribute('checked') ? '[x] ' : '[ ] ') : '';
       default: {
@@ -185,7 +217,8 @@ export function htmlToMarkdown(root) {
   }
 
   // ---- blocks ----
-  const isBlock = (n) => isEl(n) && !(n.closest('.katex') && !isDisplayMath(n)) && (boxes.has(n) || codeOwner.has(n) || isDisplayMath(n) || BLOCK.has(n.tagName) || (!isInlineMath(n) && n.querySelector(BLOCK_SEL) !== null));
+  const softDiv = (n) => /^(DIV|SECTION)$/.test(n.tagName) && live && n.isConnected && /^(inline|contents)/.test(getComputedStyle(n).display) && !hasBlock(n);
+  const isBlock = (n) => isEl(n) && !n.matches(CHIP) && !(n.tagName === 'A' && n.hasAttribute('href') && inlineLink(n)) && !(!boxes.has(n) && !codeOwner.has(n) && !isDisplayMath(n) && softDiv(n)) && !(n.closest('.katex') && !isDisplayMath(n)) && (boxes.has(n) || codeOwner.has(n) || isDisplayMath(n) || BLOCK.has(n.tagName) || (!isInlineMath(n) && hasBlock(n)));
 
   function blocks(node) {
     const out = [];
@@ -198,7 +231,8 @@ export function htmlToMarkdown(root) {
     for (const n of node.childNodes) {
       const arrow = isEl(n) && arrowBetween(n, boxes);
       if (arrow) { flush(); out.push(arrow); continue; }
-      if (isEl(n) && skip(n)) continue;
+      if (isDrawing(n)) { const d = drawing(n); if (d) { flush(); out.push(d); } continue; }
+      if (isEl(n) && !n.matches(CHIP) && skip(n)) continue;
       if (isBlock(n)) { flush(); const b = block(n); if (b) out.push(...(Array.isArray(b) ? b : [b])); }
       else run += inlineOne(n, {});
     }
@@ -247,7 +281,8 @@ export function htmlToMarkdown(root) {
   if (codeOwner.has(root)) md = fence(codeOwner.get(root));
   else if (/^(PRE|UL|OL|TABLE|BLOCKQUOTE|H[1-6])$/.test(root.tagName)) md = [].concat(block(root)).join('\n\n');
   else md = blocks(root).join('\n\n');
-  return { md: md.trim(), mathLost: stats.mathLost };
+  root.querySelectorAll(CHIP).forEach((n) => n.removeAttribute('data-pockenotes-sources'));
+  return { md: md.trim().replace(/[ \t]+(?= \(\[)/g, ''), mathLost: stats.mathLost, sourcesLost: stats.sourcesLost };
 }
 
 // Pasted text: Markdown from a copy button is used as is; rich text (HTML) is converted.

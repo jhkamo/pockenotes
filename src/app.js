@@ -3,6 +3,7 @@ import * as disk from './disk.js';
 import { renderBlocks, renderHtml } from './render.js';
 import { fromClipboard } from './html2md.js';
 import { attachEditor } from './editor.js';
+import { extract, refs, toUrl, needs } from './assets.js';
 import { t, initLang, getLang, locale, LANGS } from './i18n.js';
 
 const $ = (s) => document.querySelector(s);
@@ -47,7 +48,9 @@ const under = (id) => { const out = []; const go = (p) => nodes.filter((n) => n.
 
 async function load() { nodes = await db.all(); saveFolder = (await chrome.storage.local.get({ folder: null })).folder; if (saveFolder && (!node(saveFolder) || node(saveFolder).trashed)) saveFolder = null; }
 async function refresh() { await load(); if (cur) cur = node(cur.id) && !node(cur.id).trashed ? node(cur.id) : null; drawTree(); drawCrumb(); }
-async function change(id, fields, touch = true) { await db.patch(id, touch ? { ...fields, updated: Date.now() } : fields); db.announce({ type: 'changed', id }); await refresh(); syncSoon(); }
+async function change(id, fields, touch = true) {
+  if (fields.md) { const x = extract(fields.md); for (const a of x.assets) await db.putAsset(a); fields.md = x.md; }
+  await db.patch(id, touch ? { ...fields, updated: Date.now() } : fields); db.announce({ type: 'changed', id }); await refresh(); syncSoon(); }
 
 // ---------- note list ----------
 function reveal(id) { for (let n = node(node(id)?.parent), i = 0; n && i < 50; n = node(n.parent), i++) openFolders.add(n.id); saveOpen(); }
@@ -145,7 +148,9 @@ async function restore(ids) {
 }
 async function wipe(list) {
   if (!confirm(t('wipeAsk', { n: list.length }))) return;
-  for (const d of list) await db.removeRaw(d.id); db.announce({ type: 'changed' }); refresh();
+  for (const d of list) await db.removeRaw(d.id);
+  const used = new Set((await db.all()).flatMap((n) => refs(n.md || ''))); for (const id of await db.assetIds()) if (!used.has(id)) await db.removeAsset(id);
+  db.announce({ type: 'changed' }); refresh();
 }
 function drawSearch(q) {
   const terms = q.toLowerCase().split(/\s+/); const esc = (s) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;');
@@ -155,7 +160,7 @@ function drawSearch(q) {
     return terms.every((w) => all.includes(w)) ? { n, score: terms.filter((w) => title.includes(w)).length } : null;
   }).filter(Boolean).sort((a, b) => b.score - a.score || b.n.updated - a.n.updated).slice(0, 100);
   tree.replaceChildren(...(hits.length ? hits.map(({ n }) => {
-    const body = n.md.replace(/\s+/g, ' '), i = Math.max(0, Math.min(...terms.map((w) => { const k = body.toLowerCase().indexOf(w); return k < 0 ? 1e9 : k; })));
+    const body = n.md.replace(/!\[([^\]]*)\]\([^)]*\)/g, '$1').replace(/\]\([^)]*\)/g, ']').replace(/\[!box[^\]]*\]|^[> ]+/gm, ' ').replace(/\s+/g, ' '), i = Math.max(0, Math.min(...terms.map((w) => { const k = body.toLowerCase().indexOf(w); return k < 0 ? 1e9 : k; })));
     const s = i === 1e9 ? 0 : Math.max(0, i - 24); const b = el('button', { className: 'hit' + (cur?.id === n.id ? ' sel' : ''), type: 'button', onclick: () => show(n.id, terms) });
     b.innerHTML = `<b>${hl(n.title)}</b><span>${(s ? '…' : '') + hl(body.slice(s, s + 130))}</span>`; return b;
   }) : [el('p', { className: 'hint', textContent: t('noHits', { q }) })]));
@@ -247,7 +252,11 @@ async function commit() { // save whatever is being edited, then redraw
 }
 async function toggleEdit() { await commit(); editing = !editing; draw(); }
 $('#edit').onclick = toggleEdit;
-$('#copy').onclick = async () => { await commit(); await navigator.clipboard.writeText(cur.md); toast(t('copiedMd')); };
+$('#copy').onclick = async () => { await commit(); await navigator.clipboard.writeText(await withPictures(cur.md)); toast(t('copiedMd')); };
+async function withPictures(md) { // elsewhere a pocket: reference means nothing, so put small pictures back into the text
+  const by = new Map(); for (const id of refs(md)) { const a = await db.getAsset(id), u = a && toUrl(a); if (u && u.length < 3e5) by.set(id, u.replace(/[()']/g, (c) => '%' + c.charCodeAt(0).toString(16))); }
+  return md.replace(/!\[([^\]]*)\]\(pocket:([a-z0-9]+\.\w+)\)/g, (_, alt, id) => (by.has(id) ? `![${alt}](${by.get(id)})` : `*[image${alt ? ': ' + alt : ''}]*`));
+}
 $('#popout').onclick = () => chrome.runtime.sendMessage({ type: 'open-window', id: cur?.id });
 $('#popout').hidden = !inPanel;
 page.addEventListener('click', async (e) => {
@@ -286,6 +295,7 @@ $('#opt-panel').onchange = (e) => chrome.storage.local.set({ openPanel: e.target
 const srcName = (s) => (s === 'Clipboard' ? t('clipboard') : s);
 function setHtml(n, html) { // Korean reads best without breaks inside words; Chinese and Japanese need them
   n.innerHTML = html; n.classList.toggle('ko', /[\uac00-\ud7a3]/.test(n.textContent)); n.querySelectorAll('.copy-code').forEach((b) => (b.textContent = t('copy')));
+  n.querySelectorAll('img[data-asset]').forEach(async (i) => { const a = await db.getAsset(i.dataset.asset); if (a) { i.src = toUrl(a); const on = needs(a); if (on) i.classList.add('on-' + on); } });
 }
 function label() { // fill in every element marked with data-t (text), data-tip (tooltip) or data-aria
   document.documentElement.lang = getLang() === 'zh' ? 'zh-Hans' : getLang();
@@ -361,7 +371,7 @@ db.onChange(async (m) => {
 });
 addEventListener('focus', () => { if (diskState === 'ok' && !blockEd && !editing) syncSoon(); });
 (async () => {
-  await initLang(relabel); await load(); $('#opt-panel').checked = (await chrome.storage.local.get({ openPanel: true })).openPanel; label();
+  await initLang(relabel); await db.tidyPictures().catch((e) => console.error('[pockénotes] pictures', e)); await load(); $('#opt-panel').checked = (await chrome.storage.local.get({ openPanel: true })).openPanel; label();
   const { show: s } = await chrome.storage.session.get('show');
   const want = location.hash.slice(1) || (s && Date.now() - s.at < 20000 && s.id) || localStorage.getItem('last');
   if (want && node(want) && !node(want).trashed) await show(want); else { drawTree(); draw(); }

@@ -138,8 +138,12 @@ function callouts(md) {
 export const md = new MarkdownIt({ html: false, linkify: true, breaks: false, typographer: false })
   .use(cjk).use(mathPlugin).use(smallHtml).use(taskLists).use(callouts);
 md.linkify.set({ fuzzyLink: false, fuzzyEmail: false });
-md.validateLink = (u) => !/^(javascript|vbscript|file|data):/i.test(u.trim()) || /^data:image\/(png|jpe?g|gif|webp);/i.test(u.trim());
-md.renderer.rules.link_open = (t, i, o, e, self) => { t[i].attrSet('target', '_blank'); t[i].attrSet('rel', 'noopener noreferrer'); return self.renderToken(t, i, o); };
+md.validateLink = (u) => !/^(javascript|vbscript|file|data):/i.test(u.trim()) || /^data:image\/(png|jpe?g|gif|webp|svg\+xml)[;,]/i.test(u.trim());
+md.renderer.rules.image = (t, i, o, e, self) => { // pictures only ever go into <img>, where nothing inside them can run
+  const src = t[i].attrGet('src') || '', alt = escHtml(self.renderInlineAsText(t[i].children || [], o, e)), ref = /^pocket:([a-z0-9]+\.\w+)$/.exec(src);
+  return ref ? `<img class="pic" data-asset="${ref[1]}" alt="${alt}">` : `<img src="${escHtml(src)}" alt="${alt}">`;
+};
+md.renderer.rules.link_open = (t, i, o, e, self) => { if (/^(data|pocket):/i.test(t[i].attrGet('href') || '')) t[i].attrSet('href', '#'); t[i].attrSet('target', '_blank'); t[i].attrSet('rel', 'noopener noreferrer'); return self.renderToken(t, i, o); };
 md.renderer.rules.table_open = () => '<div class="table"><table>\n';
 md.renderer.rules.table_close = () => '</table></div>\n';
 const code = (content, info) => {

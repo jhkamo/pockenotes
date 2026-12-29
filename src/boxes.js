@@ -23,7 +23,9 @@ export function findBoxes(root) {
   for (const el of root.querySelectorAll(SCAN)) {
     if (el.closest(NOT_BOX) || !shown(el)) continue;
     const text = words(el); if (!text || ARROW.test(text)) continue;
-    const cs = getComputedStyle(el); if (cs.display.startsWith('inline') && cs.display !== 'inline-flex' && cs.display !== 'inline-block' && cs.display !== 'inline-grid') continue;
+    const cs = getComputedStyle(el);
+    if ((el.tagName === 'A' || cs.display.startsWith('inline')) && el.getBoundingClientRect().height < 48) continue; // a chip in a line of text
+    if (cs.display.startsWith('inline') && cs.display !== 'inline-flex' && cs.display !== 'inline-block' && cs.display !== 'inline-grid') continue;
     const sides = ['Top', 'Right', 'Bottom', 'Left'].filter((s) => parseFloat(cs[`border${s}Width`]) >= 0.5 && !/none|hidden/.test(cs[`border${s}Style`]) && drawn(cs[`border${s}Color`])).length;
     const ring = /(?:^|\)\s*|,\s*)0px 0px 0px (?:0\.5|1|1\.5|2)px/.test(cs.boxShadow) && drawn(cs.boxShadow.match(/^(?:[a-z-]+\([^)]*\)|\S+)/)[0]);
     let fill = false, tone = '';

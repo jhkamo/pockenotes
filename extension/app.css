@@ -100,7 +100,8 @@ article.doc{max-width:50rem;margin:0 auto;padding:30px 44px 120px}
 .callout.row{display:flex;flex-wrap:wrap;gap:10px;align-items:center}.callout.row>.callout{flex:1 1 9em;margin:0;align-self:stretch}.callout.row>p{flex:none;margin:0}.callout.row>.callout-title{flex:1 0 100%}
 .body .arrow{text-align:center;color:var(--soft);margin:.2em 0;line-height:1.3}
 .body hr{border:0;border-top:1px solid var(--line);margin:1.8em 0}
-.body img{max-width:100%;border-radius:8px}
+.body img{max-width:100%;border-radius:8px}.body .pic{display:block;margin:1em auto}.body .pic.on-dark{background:#171b1a}.body .pic.on-light{background:#fff}
+@media (prefers-color-scheme:light){.body .pic.on-dark{padding:14px}}@media (prefers-color-scheme:dark){.body .pic.on-light{padding:14px}}
 .body :not(pre)>code{font:.87em/1.5 ui-monospace,"SF Mono",Menlo,Consolas,monospace;background:var(--code);border:1px solid var(--line);border-radius:5px;padding:.08em .34em}
 .body .tex-error{color:var(--red);white-space:pre-wrap}
 .math{overflow-x:auto;overflow-y:hidden;padding:.15em 0;margin:.9em 0}.math .katex-display{margin:.2em 0}.katex{font-size:1.13em}

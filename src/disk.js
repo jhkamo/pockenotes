@@ -1,11 +1,13 @@
 // Two-way sync between the notes and .md files in a real folder.
 // Rule: never destroy content. A conflict keeps both versions; a deletion goes to the trash.
 import * as db from './db.js';
+import { refs, toFile, fromFile, REF } from './assets.js';
 import { t as tr } from './i18n.js';
 
-export const safeName = (t) => (t.replace(/[\\/:*?"<>|#^[\]\u0000-\u001f]/g, ' ').replace(/\s+/g, ' ').replace(/^\.+/, '').trim().slice(0, 80).replace(/[. ]+$/, '') || tr('untitled')).normalize('NFC');
+const DIR = '_files'; // pictures
+export const safeName = (t) => (t === DIR ? 'files' : t.replace(/[\\/:*?"<>|#^[\]\u0000-\u001f]/g, ' ').replace(/\s+/g, ' ').replace(/^\.+/, '').trim().slice(0, 80).replace(/[. ]+$/, '') || tr('untitled')).normalize('NFC');
 
-export function serialize(doc) {
+export function serialize(doc, depth = 0) {
   const m = doc.meta || {}; const L = [];
   if (m.source) {
     L.push(`source: ${m.source}`);
@@ -14,10 +16,10 @@ export function serialize(doc) {
     L.push(`saved: ${new Date(doc.created - new Date(doc.created).getTimezoneOffset() * 6e4).toISOString().slice(0, 16)}`, `pockenotes_id: ${doc.id}`);
   }
   if (m.extra) L.push(m.extra);
-  return (L.length ? `---\n${L.join('\n')}\n---\n\n` : '') + doc.md.replace(/\s+$/, '') + '\n';
+  return (L.length ? `---\n${L.join('\n')}\n---\n\n` : '') + doc.md.replace(/\s+$/, '').replace(REF, (_, id) => '../'.repeat(depth) + `${DIR}/${id}`) + '\n';
 }
 export function parse(text) {
-  text = text.replace(/^\ufeff/, '').replace(/\r\n/g, '\n');
+  text = text.replace(/^\ufeff/, '').replace(/\r\n/g, '\n').replace(/\]\((?:\.\.\/)*_files\/([a-z0-9]+\.(?:svg|png|jpg|gif|webp))/g, '](pocket:$1');
   const m = /^---\n([\s\S]*?)\n---(?:\n+|$)/.exec(text);
   if (!m) return { md: text.replace(/\s+$/, ''), meta: {}, id: null };
   const meta = {}, extra = []; let id = null, created = null;
@@ -33,7 +35,7 @@ export function parse(text) {
 
 async function scan(dir, prefix = '', out = { files: new Map(), dirs: new Set() }) {
   for await (const [name, h] of dir.entries()) {
-    if (name.startsWith('.')) continue;
+    if (name.startsWith('.') || (!prefix && name === DIR)) continue;
     const p = (prefix + name).normalize('NFC');
     if (h.kind === 'directory') { out.dirs.add(p); await scan(h, p + '/', out); }
     else if (/\.md$/i.test(name)) out.files.set(p, { h, name });
@@ -69,6 +71,7 @@ async function syncNow(root) {
   const folderAt = new Map([['', null]]);
   const partsOf = (id) => db.folderPath(nodes, id).map(safeName);
   for (const f of nodes) if (f.type === 'folder' && !f.trashed && alive(f.id)) { const p = partsOf(f.id).join('/'); if (!folderAt.has(p)) folderAt.set(p, f.id); }
+  const text4 = (d) => serialize(d, partsOf(d.parent).length);
   async function ensureFolder(path) {
     if (folderAt.has(path)) return folderAt.get(path);
     const i = path.lastIndexOf('/'); const parent = await ensureFolder(i < 0 ? '' : path.slice(0, i));
@@ -99,7 +102,7 @@ async function syncNow(root) {
         const i = p.lastIndexOf('/'); d.parent = await ensureFolder(i < 0 ? '' : p.slice(0, i)); d.title = p.slice(i + 1).replace(/\.md$/i, '');
         disk = { path: p, mtime: 0, hash: disk.hash };
         await db.patch(d.id, { parent: d.parent, title: d.title, disk });
-      } else if (db.hash(serialize(d)) === disk.hash) { // deleted outside
+      } else if (db.hash(text4(d)) === disk.hash) { // deleted outside
         await db.patch(d.id, { trashed: Date.now(), disk: null }); res.trashed++; continue;
       } else disk = null; // deleted outside but edited here: write it again
     }
@@ -110,7 +113,7 @@ async function syncNow(root) {
         const h = db.hash(text);
         if (h !== disk.hash) {
           const r = parse(text);
-          if (db.hash(serialize(d)) !== disk.hash) {
+          if (db.hash(text4(d)) !== disk.hash) {
             const copy = { id: db.newId(), type: 'doc', parent: d.parent, title: `${d.title} (${tr('diskCopy')})`, md: r.md, meta: { ...r.meta }, created: Date.now(), updated: Date.now() };
             await db.putRaw(copy); docs.push(copy); by.set(copy.id, copy); res.conflicts++;
           } else {
@@ -122,7 +125,7 @@ async function syncNow(root) {
       }
     }
     // write our version to the file
-    const text = serialize(d), h = db.hash(text);
+    const text = text4(d), h = db.hash(text);
     const base = [...partsOf(d.parent), safeName(d.title)].join('/');
     let path = disk && (disk.path === base + '.md' || new RegExp('^' + base.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + ' \\d+\\.md$').test(disk.path)) ? disk.path : null;
     if (!path) { path = base + '.md'; for (let i = 2; taken.has(path.toLowerCase()) && !(disk && path.toLowerCase() === disk.path.toLowerCase()); i++) path = `${base} ${i}.md`; }
@@ -143,5 +146,15 @@ async function syncNow(root) {
     await db.putRaw(doc); by.set(id, doc); res.read++;
   }
   for (const [p, id] of folderAt) if (p && !dirs.has(p) && alive(id)) await dirFor(root, p.split('/'));
+  // pictures: every one that a note uses must exist both here and in _files
+  const used = new Set((await db.all()).filter((n) => n.type === 'doc' && !n.trashed).flatMap((n) => refs(n.md)));
+  if (used.size) {
+    const dir = await root.getDirectoryHandle(DIR, { create: true }), there = new Set(), here = new Set(await db.assetIds());
+    for await (const name of dir.keys()) there.add(name);
+    for (const id of used) {
+      if (here.has(id) && !there.has(id)) await writeFile(root, `${DIR}/${id}`, toFile(await db.getAsset(id)));
+      else if (!here.has(id) && there.has(id)) await db.putAsset(await fromFile(id, await (await dir.getFileHandle(id)).getFile()));
+    }
+  }
   return res;
 }

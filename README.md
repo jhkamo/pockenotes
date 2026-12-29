@@ -48,7 +48,7 @@ The saved answer opens in Chrome's side panel. You can keep asking questions whi
 
 ### Keep every AI in one place
 
-Answers from different AIs live in the same folders, each marked with where it came from. Math, code and tables are restored from their source, so they look right and stay editable. Boxes and simple flow diagrams drawn in an answer are kept as boxes too. Drag notes to move them, and deleted notes wait in the trash.
+Answers from different AIs live in the same folders, each marked with where it came from. Math, code and tables are restored from their source, so they look right and stay editable. Drawings, photos, boxes and simple flow diagrams come along too, and a ChatGPT source chip such as "arXiv +2" becomes a link to every source behind it. Drag notes to move them, and deleted notes wait in the trash.
 
 ![The notepad with one folder holding answers from ChatGPT, Claude and Gemini](docs/images/notepad.png)
 
@@ -75,6 +75,7 @@ Connect a folder and every note is also kept as a Markdown file, synced both way
 
 ```
 My notes/
+├── _files/                 pictures used in the notes
 ├── Optical cavities/
 │   ├── How does finesse relate to linewidth.md
 │   ├── How long does a photon stay in the cavity.md
@@ -108,11 +109,11 @@ It follows your system setting.
 | Perplexity, Grok, DeepSeek | Included, but not covered by the tests |
 | Everything else | Copy, or select and right-click |
 
-These sites change often. If the button stops appearing, the rules to fix are in [`src/sites.js`](src/sites.js), and copying or selecting still works. Images are saved as links, so some of them may stop loading later.
+These sites change often. If the button stops appearing, the rules to fix are in [`src/sites.js`](src/sites.js), and copying or selecting still works. Pictures are copied into the note when the site allows it; otherwise a link is kept, which may stop working later.
 
 ## Privacy
 
-There is no server, no account and no tracking. Notes are stored in your browser and, if you connect one, in your folder. The only thing loaded from the web is a picture inside a saved answer, from its original address. The extension runs only on the sites listed above, or on a page where you use the right-click menu.
+There is no server, no account and no tracking. Notes are stored in your browser and, if you connect one, in your folder. The only thing loaded from the web is a picture that could not be copied into the note, from its original address. The extension runs only on the sites listed above, or on a page where you use the right-click menu.
 
 ## Development
 
@@ -126,7 +127,7 @@ There is no framework: plain JavaScript in `src/`, bundled with esbuild. To add 
 
 ## Credits
 
-Built with [markdown-it](https://github.com/markdown-it/markdown-it), [markdown-it-cjk-friendly](https://github.com/tats-u/markdown-cjk-friendly), [KaTeX](https://katex.org) and [highlight.js](https://highlightjs.org). The site rules were informed by the page-structure notes in [obsidian-AI-exporter](https://github.com/sho7650/obsidian-AI-exporter).
+Built with [markdown-it](https://github.com/markdown-it/markdown-it), [markdown-it-cjk-friendly](https://github.com/tats-u/markdown-cjk-friendly), [KaTeX](https://katex.org) and [highlight.js](https://highlightjs.org). The site rules were informed by the page-structure notes in [obsidian-AI-exporter](https://github.com/sho7650/obsidian-AI-exporter), and the reading of source chips by [chat-on-steroids](https://github.com/totec448-spec/chat-on-steroids).
 
 ChatGPT, Claude, Gemini and the other names belong to their owners. pockénotes is an independent project and is not affiliated with any of them.
 

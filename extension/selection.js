@@ -61,6 +61,7 @@ var __pockenotesSel = (() => {
       const text = words(el);
       if (!text || ARROW.test(text)) continue;
       const cs = getComputedStyle(el);
+      if ((el.tagName === "A" || cs.display.startsWith("inline")) && el.getBoundingClientRect().height < 48) continue;
       if (cs.display.startsWith("inline") && cs.display !== "inline-flex" && cs.display !== "inline-block" && cs.display !== "inline-grid") continue;
       const sides = ["Top", "Right", "Bottom", "Left"].filter((s) => parseFloat(cs[`border${s}Width`]) >= 0.5 && !/none|hidden/.test(cs[`border${s}Style`]) && drawn(cs[`border${s}Color`])).length;
       const ring = /(?:^|\)\s*|,\s*)0px 0px 0px (?:0\.5|1|1\.5|2)px/.test(cs.boxShadow) && drawn(cs.boxShadow.match(/^(?:[a-z-]+\([^)]*\)|\S+)/)[0]);
@@ -147,10 +148,22 @@ var __pockenotesSel = (() => {
   var LANGS = new Set("python py javascript js typescript ts jsx tsx java c cpp c++ c# csharp go rust ruby php swift kotlin scala r matlab julia fortran sql html xml css scss json yaml yml toml ini bash sh shell zsh powershell console terminal text plaintext txt plain markdown md latex tex makefile dockerfile docker diff lua perl haskell mathematica wolfram verilog vhdl assembly asm graphql mermaid csv http nginx vim arduino cmake objective-c dart elixir clojure lisp ocaml".split(" ").concat(["plain text"]));
   var LANG_FIX = { "c++": "cpp", "c#": "csharp", "plain text": "text", plaintext: "text", 코드: "" };
   function htmlToMarkdown(root) {
-    const stats = { mathLost: 0 };
+    const stats = { mathLost: 0, sourcesLost: 0 };
     const doc = root.ownerDocument;
     const boxes = findBoxes(root);
     const isEl = (n) => n.nodeType === 1;
+    const live = root.isConnected;
+    root.dispatchEvent(new CustomEvent("pockenotes-sources", { bubbles: true }));
+    const CHIP = "[data-pockenotes-sources]";
+    const inlineLink = (a) => !!a && !boxes.has(a) && !a.querySelector("p,ul,ol,pre,table,blockquote,h1,h2,h3,h4,h5,h6,.katex-display");
+    const hasBlock = (n) => [...n.querySelectorAll(BLOCK_SEL)].some((b) => {
+      const a = b.closest("a[href]," + CHIP);
+      return !(a && root.contains(a) && inlineLink(a));
+    });
+    const sizeOf = (n) => {
+      const r = live ? n.getBoundingClientRect() : null;
+      return r && r.width ? [r.width, r.height] : [parseFloat(n.getAttribute("width")) || 0, parseFloat(n.getAttribute("height")) || 0];
+    };
     const skip = (n) => isEl(n) && !n.closest(".katex") && n.matches(SKIP);
     function texOf(el) {
       const holder = el.matches("[data-math]") ? el : el.closest("[data-math]") || el.querySelector("[data-math]");
@@ -194,7 +207,65 @@ var __pockenotesSel = (() => {
       for (const n of node.childNodes) out += inlineOne(n, ctx2);
       return out;
     }
+    const cleanUrl = (h) => {
+      try {
+        const u = new URL(h, doc.baseURI);
+        if (/chatgpt\.com/.test(u.searchParams.get("utm_source") || "")) {
+          u.searchParams.delete("utm_source");
+          return u.href.replace(/\?$/, "");
+        }
+        return u.href;
+      } catch {
+        return h;
+      }
+    };
+    const site = (u) => {
+      try {
+        return new URL(u).hostname.replace(/^www\./, "");
+      } catch {
+        return "source";
+      }
+    };
+    function chip(n) {
+      let list2 = [];
+      try {
+        list2 = JSON.parse(n.getAttribute("data-pockenotes-sources"));
+      } catch {
+      }
+      const l = list2.map((s) => `[${esc(s.label || site(s.url)).replace(/[\[\]]/g, "")}](${url(cleanUrl(s.url))}${s.title ? ` "${s.title.replace(/["\\]/g, "’").replace(/\s+/g, " ")}"` : ""})`);
+      return l.length ? ` (${l.join(", ")})` : "";
+    }
+    function drawing(n) {
+      const [w, h] = sizeOf(n);
+      if (!live || w < 80 || h < 40) return "";
+      if (n.tagName === "CANVAS") {
+        try {
+          return `![](${n.toDataURL("image/png")})`;
+        } catch {
+          return "";
+        }
+      }
+      const all = [n, ...n.querySelectorAll("*")];
+      if (all.length > 4e3) return "*[image]*";
+      const c = n.cloneNode(true), copy = [c, ...c.querySelectorAll("*")];
+      const KEEP = ["fill", "fill-opacity", "stroke", "stroke-width", "stroke-dasharray", "stroke-linecap", "stroke-linejoin", "stroke-opacity", "opacity", "font-family", "font-size", "font-weight", "font-style", "text-anchor", "dominant-baseline", "visibility", "display"];
+      all.forEach((e, i) => {
+        if (/^(style|script|defs|title|desc)$/i.test(e.tagName)) return;
+        const cs = getComputedStyle(e);
+        copy[i].setAttribute("style", KEEP.map((k) => `${k}:${cs.getPropertyValue(k)}`).join(";"));
+        copy[i].removeAttribute("class");
+      });
+      c.style.color = getComputedStyle(n).color;
+      c.setAttribute("xmlns", "http://www.w3.org/2000/svg");
+      if (!c.getAttribute("viewBox")) c.setAttribute("viewBox", `0 0 ${w} ${h}`);
+      c.setAttribute("width", Math.round(w));
+      c.setAttribute("height", Math.round(h));
+      return `![](data:image/svg+xml;charset=utf-8,${encodeURIComponent(new XMLSerializer().serializeToString(c)).replace(/[()']/g, (x) => "%" + x.charCodeAt(0).toString(16))})`;
+    }
+    const isDrawing = (n) => isEl(n) && /^(svg|canvas)$/i.test(n.tagName) && !n.closest(".katex,button,a[href],mjx-container");
     function inlineOne(n, ctx2) {
+      if (isEl(n) && n.matches(CHIP)) return chip(n);
+      if (isDrawing(n)) return ctx2.cell ? "" : drawing(n);
       if (n.nodeType === 3) return esc(n.nodeValue.replace(/[\u200b\ufeff]/g, "").replace(/\s+/g, " "));
       if (!isEl(n) || skip(n)) return "";
       if (isDisplayMath(n)) return math(n, false);
@@ -228,17 +299,19 @@ var __pockenotesSel = (() => {
           const h = n.getAttribute("href") || "", t = inline(n, ctx2).trim();
           if (!t) return "";
           if (!h || /^(#|javascript:)/i.test(h)) return t;
-          let abs = h;
-          try {
-            abs = new URL(h, doc.baseURI).href;
-          } catch {
+          const more = /^(.*\S)\s*\+\d+$/.exec(t);
+          if (more && n.matches('[data-testid*="citation"]')) {
+            stats.sourcesLost++;
+            return ` ([${more[1]}](${url(cleanUrl(h))}))`;
           }
-          return `[${t}](${url(abs)})`;
+          return `[${t.replace(/\s*\n\s*/g, " ")}](${url(cleanUrl(h))})`;
         }
         case "IMG": {
-          const s = n.currentSrc || n.src || "";
-          if (!/^(https?:|data:image)/.test(s)) return n.alt ? `*[image: ${esc(n.alt)}]*` : "*[image]*";
-          return `![${(n.alt || "").replace(/[\[\]\n]/g, " ")}](${url(s)})`;
+          const s = n.currentSrc || n.src || "", [w, h] = sizeOf(n);
+          const icon = /favicon/i.test(s) || w > 0 && w <= 40 && h <= 40;
+          if (icon) return n.alt && new RegExp("\\p{Extended_Pictographic}", "u").test(n.alt) ? n.alt : "";
+          if (!/^(https?:|blob:|data:image)/.test(s)) return n.alt ? `*[image: ${esc(n.alt)}]*` : "*[image]*";
+          return `![${(n.alt || "").replace(/[\[\]\n]/g, " ")}](${url(s).replace(/'/g, "%27")})`;
         }
         case "INPUT":
           return n.type === "checkbox" ? n.checked || n.hasAttribute("checked") ? "[x] " : "[ ] " : "";
@@ -330,7 +403,8 @@ var __pockenotesSel = (() => {
       const body = rows.map((r) => line(r.map(cell)));
       return [body[0], line(al), ...body.slice(1)].join("\n");
     }
-    const isBlock = (n) => isEl(n) && !(n.closest(".katex") && !isDisplayMath(n)) && (boxes.has(n) || codeOwner.has(n) || isDisplayMath(n) || BLOCK.has(n.tagName) || !isInlineMath(n) && n.querySelector(BLOCK_SEL) !== null);
+    const softDiv = (n) => /^(DIV|SECTION)$/.test(n.tagName) && live && n.isConnected && /^(inline|contents)/.test(getComputedStyle(n).display) && !hasBlock(n);
+    const isBlock = (n) => isEl(n) && !n.matches(CHIP) && !(n.tagName === "A" && n.hasAttribute("href") && inlineLink(n)) && !(!boxes.has(n) && !codeOwner.has(n) && !isDisplayMath(n) && softDiv(n)) && !(n.closest(".katex") && !isDisplayMath(n)) && (boxes.has(n) || codeOwner.has(n) || isDisplayMath(n) || BLOCK.has(n.tagName) || !isInlineMath(n) && hasBlock(n));
     function blocks(node) {
       const out = [];
       let run = "";
@@ -346,7 +420,15 @@ var __pockenotesSel = (() => {
           out.push(arrow);
           continue;
         }
-        if (isEl(n) && skip(n)) continue;
+        if (isDrawing(n)) {
+          const d = drawing(n);
+          if (d) {
+            flush();
+            out.push(d);
+          }
+          continue;
+        }
+        if (isEl(n) && !n.matches(CHIP) && skip(n)) continue;
         if (isBlock(n)) {
           flush();
           const b = block(n);
@@ -413,7 +495,8 @@ var __pockenotesSel = (() => {
     if (codeOwner.has(root)) md = fence(codeOwner.get(root));
     else if (/^(PRE|UL|OL|TABLE|BLOCKQUOTE|H[1-6])$/.test(root.tagName)) md = [].concat(block(root)).join("\n\n");
     else md = blocks(root).join("\n\n");
-    return { md: md.trim(), mathLost: stats.mathLost };
+    root.querySelectorAll(CHIP).forEach((n) => n.removeAttribute("data-pockenotes-sources"));
+    return { md: md.trim().replace(/[ \t]+(?= \(\[)/g, ""), mathLost: stats.mathLost, sourcesLost: stats.sourcesLost };
   }
 
   // src/sites.js
@@ -428,7 +511,7 @@ var __pockenotesSel = (() => {
         '[data-message-author-role="assistant"]'
       ],
       body: '[data-markdown-text-style="assistant-message"], .markdown',
-      user: '[data-user-message-bubble] .whitespace-pre-wrap, [data-message-author-role="user"] .whitespace-pre-wrap'
+      user: '[data-user-message-bubble], [data-message-author-role="user"] .whitespace-pre-wrap, [data-content-search-unit-key$=":user"]:not(:has([data-user-message-bubble])), [data-chatgpt-search-unit-key$=":user"]:not(:has([data-user-message-bubble]))'
     },
     {
       id: "claude",
@@ -505,6 +588,8 @@ var __pockenotesSel = (() => {
     const a = el(r.startContainer).closest("[data-math], .katex-display, .katex"), b = el(r.endContainer).closest("[data-math], .katex-display, .katex");
     if (a) r.setStartBefore(a);
     if (b) r.setEndAfter(b);
+    const scope = el(r.commonAncestorContainer);
+    scope.dispatchEvent(new CustomEvent("pockenotes-sources", { bubbles: true }));
     const box = document.createElement("div");
     const pre = el(r.commonAncestorContainer).closest("pre");
     if (pre) {
@@ -517,6 +602,7 @@ var __pockenotesSel = (() => {
       inner.append(r.cloneContents());
       if (inner !== box) box.append(inner);
     }
+    scope.querySelectorAll("[data-pockenotes-sources]").forEach((n) => n.removeAttribute("data-pockenotes-sources"));
     const site = siteFor(location.hostname);
     const unit = site && unitFrom(site, el(r.startContainer));
     return { md: htmlToMarkdown(box).md, source: site ? site.name : document.title.slice(0, 40), question: unit ? questionFor(site, unit) : "" };

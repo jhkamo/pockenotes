@@ -22,11 +22,11 @@ chrome.runtime.onMessage.addListener((m, sender, reply) => {
     (async () => {
       const folder = m.folder !== undefined ? m.folder : (await pref()).folder;
       if (m.folder !== undefined) await chrome.storage.local.set({ folder: m.folder });
-      const { doc, existed } = await db.addDoc({ ...m.data, folder });
+      const { doc, existed, refreshed } = await db.addDoc({ ...m.data, folder });
       await chrome.storage.session.set({ show: { id: doc.id, at: Date.now() } });
       db.announce({ type: 'show', id: doc.id });
       const nodes = await db.all();
-      reply({ ok: true, id: doc.id, existed, title: doc.title, folder: db.folderPath(nodes, doc.parent).join(' / ') });
+      reply({ ok: true, id: doc.id, existed, refreshed, title: doc.title, folder: db.folderPath(nodes, doc.parent).join(' / ') });
     })().catch((e) => reply({ ok: false, error: String(e) }));
     return true;
   }

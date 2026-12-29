@@ -60,6 +60,42 @@ with sync_playwright() as p:
     if os.environ.get('SHOTS'): a.emulate_media(color_scheme='dark'); a.wait_for_timeout(200); a.screenshot(path=os.environ['SHOTS'] + '/box-note.png'); a.emulate_media(color_scheme='light')
     a.evaluate("(id)=>__pockenotes.db.removeRaw(id)", d['id']); a.evaluate("()=>{location.hash=''}"); c.unroute('https://chatgpt.com/**'); c.route('https://chatgpt.com/**', serve(chatgpt([('What is non-Markovian decay?', html), ('The second question', '<p>Short answer <strong>two</strong></p>')])))
 
+    print('-- sources and pictures')
+    from urllib.parse import quote
+    SVG = '<svg fill="currentColor" style="color:rgb(237, 237, 237)" viewBox="0 0 340 150" width="100%" xmlns="http://www.w3.org/2000/svg" onload="alert(1)"><script>alert(1)</script><rect x="275" y="18" width="12" height="114" rx="2" fill="#94a3b8"/><circle cx="75" cy="75" r="14" fill="#111a22" stroke="#5b7fb8" stroke-width="2"/><path d="M95 55 Q105 40 115 55 T135 55 T155 55 T175 55 T195 55 H265" stroke="#64748b" stroke-width="2" fill="none"/><path d="M265 92 Q255 77 245 92 T225 92 T205 92 T185 92 T165 92 H97" stroke="#cf7f2b" stroke-width="2" fill="none"/><text x="160" y="34" font-size="11" text-anchor="middle">Emission</text><text x="180" y="116" font-size="11" text-anchor="middle" fill="#cf7f2b">Delayed feedback</text><text x="75" y="112" font-size="11" text-anchor="middle">Atom</text></svg>'
+    DATA = 'data:image/svg+xml;charset=utf-8,' + quote(SVG, safe='')
+    PNG = __import__('base64').b64decode('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==')
+    icon = '<img src="https://www.google.com/s2/favicons?domain=x&sz=32" width="32" height="32" style="width:16px;height:16px">'
+    rich = ('<style>body{background:#000;color:#eee}.chip{display:inline-flex;gap:4px;background:#333;border-radius:12px;padding:2px 8px}.pic{color:#eee}.k{stroke:red}</style>'
+      f'<p>Three papers.<span class="ms-1"><a id=c1 class=chip data-testid="chatgpt-citation" href="https://eg.bucknell.edu/a.pdf?utm_source=chatgpt.com">{icon}<span>eg.bucknell.edu+2</span></a></span></p>'
+      f'<p>One paper.<span><a id=c2 class=chip data-testid="chatgpt-citation" href="https://arxiv.org/abs/1?utm_source=chatgpt.com"><i class=dv>{icon}</i><i class=dv>arxiv.org</i></a></span> And on.</p>'
+      f'<p>Hidden.<a class=chip data-testid="chatgpt-citation" href="https://nature.com/z"><i class=dv>nature.com+1</i></a></p>'
+      f'<p>The meaning is clear.</p><div><img src="{DATA}" style="width:100%"></div>'
+      '<div><svg id=live class=pic width=200 height=100 viewBox="0 0 200 100"><path class=k d="M0 0L200 100"/><text x=20 y=50>Mirror</text></svg></div>'
+      '<p><img alt="photo" src="https://chatgpt.com/img.png" width=200 height=100></p>'
+      "<script>document.querySelectorAll('.dv').forEach(i=>{const d=document.createElement('div');d.append(...i.childNodes);i.replaceWith(d)});/* as React nests it */const f=(id,sources)=>{document.getElementById(id)['__reactFiber$x']={memoizedProps:{},return:{memoizedProps:{sources},return:null}}};"
+      "f('c1',[{label:'Bucknell',title:'Decay (exact) \"model\"',url:'https://eg.bucknell.edu/a.pdf?utm_source=chatgpt.com'},{label:'Phys. Rev. Lett.',title:'B',url:'https://journals.aps.org/b'},{label:'arXiv',title:'C',url:'https://arxiv.org/abs/3'},{label:'bad',url:'javascript:alert(1)'}]);f('c2',[{label:'arXiv',title:'One',url:'https://arxiv.org/abs/1'}])</script>")
+    page = chatgpt([('Q', rich)]).replace('<div class="whitespace-pre-wrap">Q</div>', '<p>A question with a file</p>')
+    def rserve(r): r.fulfill(body=PNG, content_type='image/png') if 'img.png' in r.request.url else serve(page)(r)
+    c.unroute('https://chatgpt.com/**'); c.route('https://chatgpt.com/**', rserve); pg.goto('https://chatgpt.com/c/10')
+    pg.hover('[data-markdown-text-style] p >> nth=3'); pg.wait_for_timeout(200)
+    if os.environ.get('SHOTS'): pg.screenshot(path=os.environ['SHOTS'] + '/rich-page.png')
+    pg.click(bar + '.save'); pg.wait_for_timeout(900); d = [x for x in docs() if x['meta']['url'].endswith('/c/10')][0]; md = d['md']
+    ok('every source behind a chip becomes a link', md.startswith('Three papers. ([Bucknell](https://eg.bucknell.edu/a.pdf "Decay (exact) ’model’"), [Phys. Rev. Lett.](https://journals.aps.org/b "B"), [arXiv](https://arxiv.org/abs/3 "C"))\n\nOne paper. ([arXiv](https://arxiv.org/abs/1 "One")) And on.\n\nHidden. ([nature.com](https://nature.com/z))\n\nThe meaning'), md)
+    pics = re.findall(r'!\[([^\]]*)\]\(pocket:\w+\.(\w+)\)', md); ok('drawings and photos are stored', pics == [('Emission, Delayed feedback, Atom', 'svg'), ('Mirror', 'svg'), ('photo', 'png')] and 'data:' not in md and 'http' not in md.split('clear.')[1], md)
+    ok('question found without its usual markup', d['meta']['question'] == 'A question with a file', d['meta'])
+    svgs = a.evaluate("async()=>{const o=[];for(const i of await __pockenotes.db.assetIds())o.push((await __pockenotes.db.getAsset(i)).text||'');return o}"); ok('drawings keep their colors and lose scripts', any('rgb(255, 0, 0)' in t for t in svgs) and not any('<script' in t or 'onload' in t for t in svgs))
+    n = len(docs()); a.evaluate("async([id])=>{const {db}=__pockenotes;const d=await db.get(id);const md='Three papers. ![](x)eg\\n\\n'+d.md.slice(d.md.indexOf('One paper'));await db.patch(id,{md,key:db.hash('ChatGPT\\n'+md),mid:'a0'})}", [d['id']])
+    pg.mouse.move(5, 5); pg.hover('[data-markdown-text-style] p >> nth=3'); pg.wait_for_timeout(200); pg.click(bar + '.save'); pg.wait_for_timeout(900); ok('saving again refreshes the note', len(docs()) == n and [x for x in docs() if x['id'] == d['id']][0]['md'] == md, docs())
+    ok('says when some links stayed hidden', '1 source' in pg.locator(bar + '.toast').text_content())
+    a.evaluate("async(id)=>__pockenotes.db.patch(id,{md:'My own edit'})", d['id']); pg.mouse.move(5, 5); pg.hover('[data-markdown-text-style] p >> nth=3'); pg.wait_for_timeout(200); pg.click(bar + '.save'); pg.wait_for_timeout(900); ok('an edited note is never replaced', len(docs()) == n and any(x['md'] == 'My own edit' for x in docs())); a.evaluate("async([id,md])=>__pockenotes.db.patch(id,{md})", [d['id'], md])
+    old = a.evaluate("async(md)=>{const {db}=__pockenotes;const id='brokennote';await db.putRaw({id,type:'doc',parent:null,title:'Broken before 1.2',md,meta:{source:'ChatGPT',url:'',question:''},key:db.hash('ChatGPT\\n'+md),created:Date.now(),updated:Date.now()});location.hash=id;return id}", f'Clear.\n\n![]({DATA})\n\nEnd'); a.reload(); a.wait_for_selector('.body .pic'); a.wait_for_timeout(300)
+    ok('notes saved broken are repaired', [x for x in docs() if x['id'] == old][0]['md'].startswith('Clear.\n\n![Emission, Delayed feedback, Atom](pocket:') and a.evaluate("()=>{const i=document.querySelector('.pic');return i.naturalWidth>0&&i.classList.contains('on-dark')}"))
+    if os.environ.get('SHOTS'):
+        i = [x['id'] for x in docs() if x['md'] == md][0]; a.evaluate("(id)=>{location.hash=id}", i)
+        for s in ['dark', 'light']: a.emulate_media(color_scheme=s); a.reload(); a.wait_for_selector('.pic'); a.wait_for_timeout(300); a.screenshot(path=os.environ['SHOTS'] + f'/rich-{s}.png')
+    a.evaluate("async()=>{for(const n of await __pockenotes.db.all())if(n.meta?.url?.endsWith('/c/10')||n.id==='brokennote')await __pockenotes.db.removeRaw(n.id);location.hash=''}"); c.unroute('https://chatgpt.com/**'); c.route('https://chatgpt.com/**', serve(chatgpt([('What is non-Markovian decay?', html), ('The second question', '<p>Short answer <strong>two</strong></p>')])))
+
     print('-- reading and editing')
     a.bring_to_front(); a.reload(); a.wait_for_selector('.doc'); a.evaluate("()=>{const r=document.querySelector('.row.folder .name'); if(r.getAttribute('aria-expanded')!=='true') r.click()}"); a.click('.row.doc >> text=non-Markovian'); a.wait_for_timeout(400)
     ok('math renders', a.locator('.tex-error').count() == 0 and a.locator('.body .katex').count() == 7); ok('bold before Korean particles', a.locator('.body strong').first.inner_text() == '메모리 커널(memory kernel)')
@@ -101,6 +137,10 @@ with sync_playwright() as p:
     a.evaluate("()=>H.rm('Pockenotes/Same.md')"); sync(); ok('outside deletion goes to the trash', D('Same')[0].get('trashed'))
     write('Pockenotes/old.md', '---\nsource: Claude\nquestion: "예전 질문"\nsaved: 2026-12-28T21:38\ndapji_id: old123\n---\n\n예전 노트\n'); sync(); x = D('old'); ok('notes from version 1.0 are imported', x and x[0]['id'] == 'old123' and x[0]['meta']['question'] == '예전 질문' and x[0]['md'] == '예전 노트', x)
     a.locator('.row', has_text='old').first.hover(); a.locator('.row', has_text='old').locator('.dots').first.click(); a.click('#menu >> text=Delete'); sync(); f = files(); ok('inside deletion moves the file to .trash', 'Pockenotes/old.md' not in f and any('.trash/' in k and 'old' in k for k in f))
+    a.evaluate("async(md)=>{const {db}=__pockenotes;const f=(await db.all()).find(n=>n.type==='folder'&&n.title==='Physics/Optics');await db.addDoc({md,title:'With picture',folder:f.id})}", f'![]({DATA})'); sync(); f = files(); k = [x for x in f if x.startswith('Pockenotes/_files/')]
+    ok('pictures become files next to the notes', len(k) >= 1 and '![Emission, Delayed feedback, Atom](../_files/' in f['Pockenotes/Physics Optics/With picture.md'] and any('background:#171b1a' in f[x] for x in k), (k, f.get('Pockenotes/Physics Optics/With picture.md')))
+    before = files(); sync(); ok('and stay put', files() == before)
+    a.evaluate("async()=>{const {db}=__pockenotes;for(const i of await db.assetIds())await db.removeAsset(i);for(const n of await db.all())if(n.title==='With picture')await db.removeRaw(n.id)}"); sync(); x = D('With picture'); ok('a folder brings its pictures back', x and 'pocket:' in x[0]['md'] and len(a.evaluate('()=>__pockenotes.db.assetIds()')) >= 1, x)
     n = len([x for x in docs() if not x.get('trashed')]); a.evaluate("async()=>{const r=await H.root();await r.removeEntry('Pockenotes',{recursive:true});await r.getDirectoryHandle('Pockenotes',{create:true})}"); sync(); ok('an emptied folder never wipes notes', len([x for x in docs() if not x.get('trashed')]) == n and len(files()) >= n)
     a.reload(); a.wait_for_timeout(800); ok('folder is remembered', 'Folder: Pockenotes' in a.inner_text('#disk'), a.inner_text('#disk'))
 

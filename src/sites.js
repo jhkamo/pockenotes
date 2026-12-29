@@ -9,7 +9,7 @@ export const SITES = [
       '[data-message-author-role="assistant"]',
     ],
     body: '[data-markdown-text-style="assistant-message"], .markdown',
-    user: '[data-user-message-bubble] .whitespace-pre-wrap, [data-message-author-role="user"] .whitespace-pre-wrap',
+    user: '[data-user-message-bubble], [data-message-author-role="user"] .whitespace-pre-wrap, [data-content-search-unit-key$=":user"]:not(:has([data-user-message-bubble])), [data-chatgpt-search-unit-key$=":user"]:not(:has([data-user-message-bubble]))',
   },
   {
     id: 'claude', name: 'Claude', host: /(^|\.)claude\.ai$/,
@@ -66,6 +66,12 @@ export function bodiesOf(site, unit) {
   const all = [...unit.querySelectorAll(site.body)].filter((b) => !b.closest(NOT_ANSWER));
   const top = all.filter((b) => !all.some((o) => o !== b && o.contains(b)));
   return top.length ? top : [unit];
+}
+
+/** The site's own name for this answer, so that saving it again updates the same note. */
+export function idOf(unit) {
+  const s = '[data-message-id],[data-chatgpt-selection-message-id],[data-chatgpt-search-message-ids]', n = unit.matches(s) ? unit : unit.querySelector(s) || unit.closest(s);
+  return n ? n.getAttribute('data-message-id') || n.getAttribute('data-chatgpt-selection-message-id') || n.getAttribute('data-chatgpt-search-message-ids').trim().split(/\s+/).pop() : '';
 }
 
 export function questionFor(site, unit) {

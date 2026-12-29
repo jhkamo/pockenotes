@@ -1,9 +1,15 @@
 // Note storage (IndexedDB), shared by every part of the extension.
+import { extract } from './assets.js';
+
 let dbp;
 const open = () => (dbp ||= new Promise((res, rej) => {
-  const r = indexedDB.open('pockenotes', 1);
-  r.onupgradeneeded = () => { r.result.createObjectStore('nodes', { keyPath: 'id' }); r.result.createObjectStore('kv'); };
-  r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error);
+  const r = indexedDB.open('pockenotes', 2);
+  r.onupgradeneeded = () => {
+    const d = r.result, has = d.objectStoreNames;
+    if (!has.contains('nodes')) { d.createObjectStore('nodes', { keyPath: 'id' }); d.createObjectStore('kv'); }
+    if (!has.contains('assets')) d.createObjectStore('assets', { keyPath: 'id' });
+  };
+  r.onsuccess = () => { r.result.onversionchange = () => { r.result.close(); dbp = null; }; res(r.result); }; r.onerror = () => rej(r.error);
 }));
 async function tx(store, mode, fn) {
   const db = await open();
@@ -16,6 +22,10 @@ export const all = () => tx('nodes', 'readonly', (s) => s.getAll());
 export const get = (id) => tx('nodes', 'readonly', (s) => s.get(id));
 export const putRaw = (n) => tx('nodes', 'readwrite', (s) => s.put(n));
 export const removeRaw = (id) => tx('nodes', 'readwrite', (s) => s.delete(id));
+export const getAsset = (id) => tx('assets', 'readonly', (s) => s.get(id));
+export const putAsset = (a) => tx('assets', 'readwrite', (s) => s.put(a));
+export const removeAsset = (id) => tx('assets', 'readwrite', (s) => s.delete(id));
+export const assetIds = () => tx('assets', 'readonly', (s) => s.getAllKeys());
 export const kvGet = (k) => tx('kv', 'readonly', (s) => s.get(k));
 export const kvSet = (k, v) => tx('kv', 'readwrite', (s) => s.put(v, k));
 
@@ -47,21 +57,43 @@ export async function patch(id, fields) {
 export function titleFrom(md, question = '', fallback = 'New note') {
   const q = question.split('\n').map((s) => s.trim()).filter(Boolean)[0];
   const h = /^#{1,3}\s+(.+)$/m.exec(md);
-  let t = q && q.length >= 6 ? q : h ? h[1] : q || md.split('\n').find((l) => l.trim() && !/^(```|\$\$|\||---)/.test(l)) || fallback;
-  t = t.replace(/!?\[([^\]]*)\]\([^)]*\)/g, '$1').replace(/^[#>\-*\s\d.]+(?=\S)/, (m) => (/^\d/.test(m) ? m : '')).replace(/[*`$\\]/g, '').replace(/\s+/g, ' ').trim();
+  let t = q && q.length >= 6 ? q : h ? h[1] : q || md.split('\n').find((l) => l.trim() && !/^(!\[|```|\$\$|\||---)/.test(l)) || fallback;
+  t = t.replace(/!?\[([^\]]*)\]\((?:[^()"]|"[^"]*")*\)/g, '$1').replace(/^[#>\-*\s\d.]+(?=\S)/, (m) => (/^\d/.test(m) ? m : '')).replace(/[*`$\\]/g, '').replace(/\s+/g, ' ').trim();
   return (t.length > 60 ? t.slice(0, 58).trimEnd() + '…' : t) || fallback;
 }
 
-export async function addDoc({ md, title, question = '', source = '', url = '', folder = null, untitled = false }) {
+// letters only, without links, pictures and box marks: enough to tell that two versions are the same answer
+const gist = (md) => md.replace(/!\[[^\]]*\]\([^)]*\)|\[![^\]]*\]|\]\([^)]*\)/g, '').replace(/[^\p{L}\p{N}]/gu, '').slice(0, 150);
+
+/** Moves pictures written into old notes out of the text. Runs once at start; edits by the user are kept as they are. */
+export async function tidyPictures() {
+  let n = 0;
+  for (const d of await all()) if (d.type === 'doc' && d.md.includes('](data:image/')) {
+    const x = extract(d.md); if (!x.assets.length) continue;
+    for (const a of x.assets) await putAsset(a);
+    await patch(d.id, { md: x.md, ...(d.key && d.key === hash(d.meta.source + '\n' + d.md) ? { key: hash(d.meta.source + '\n' + x.md) } : {}) }); n++;
+  }
+  return n;
+}
+
+export async function addDoc({ md, title, question = '', source = '', url = '', folder = null, untitled = false, mid = '' }) {
+  const x = extract(md); md = x.md; for (const a of x.assets) await putAsset(a);
   const key = source ? hash(source + '\n' + md) : '';
   const nodes = await all();
   if (key) {
     const same = nodes.find((n) => n.type === 'doc' && !n.trashed && n.key === key);
     if (same) return { doc: same, existed: true };
+    // The same answer saved again (it grew, or this version reads it better): refresh the note, unless the user edited it.
+    const old = url && nodes.find((n) => n.type === 'doc' && !n.trashed && n.meta?.source === source && n.meta.url === url && n.key === hash(source + '\n' + n.md)
+      && (mid && n.mid ? n.mid === mid : gist(n.md).length > 60 && gist(n.md) === gist(md)));
+    if (old) {
+      const f = { md, key, mid, updated: Date.now(), meta: { ...old.meta, question: old.meta.question || question } }; await patch(old.id, f); announce({ type: 'changed', id: old.id });
+      return { doc: { ...old, ...f }, existed: true, refreshed: true };
+    }
   }
   if (folder && !nodes.some((n) => n.id === folder && n.type === 'folder' && !n.trashed)) folder = null;
   const now = Date.now();
-  const doc = { id: newId(), type: 'doc', parent: folder, title: title || titleFrom(md, question), md, meta: { source, url, question }, key, untitled, created: now, updated: now };
+  const doc = { id: newId(), type: 'doc', parent: folder, title: title || titleFrom(md, question), md, meta: { source, url, question }, key, mid, untitled, created: now, updated: now };
   await putRaw(doc); announce({ type: 'added', id: doc.id });
   return { doc, existed: false };
 }
