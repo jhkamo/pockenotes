@@ -1,0 +1,67 @@
+{
+  "manifest_version": 3,
+  "name": "pockénotes – a pocket for AI answers",
+  "short_name": "pockénotes",
+  "version": "1.1.0",
+  "description": "Save single answers from ChatGPT, Claude, Gemini and more into one light notepad, with math, code and tables intact.",
+  "minimum_chrome_version": "116",
+  "icons": {
+    "16": "icons/16.png",
+    "48": "icons/48.png",
+    "128": "icons/128.png"
+  },
+  "action": {
+    "default_title": "Open pockénotes",
+    "default_icon": {
+      "16": "icons/16.png",
+      "48": "icons/48.png"
+    }
+  },
+  "background": {
+    "service_worker": "background.js"
+  },
+  "side_panel": {
+    "default_path": "app.html"
+  },
+  "permissions": [
+    "sidePanel",
+    "storage",
+    "unlimitedStorage",
+    "contextMenus",
+    "activeTab",
+    "scripting",
+    "clipboardRead",
+    "clipboardWrite",
+    "offscreen",
+    "notifications"
+  ],
+  "content_scripts": [
+    {
+      "matches": [
+        "https://chatgpt.com/*",
+        "https://chat.openai.com/*",
+        "https://claude.ai/*",
+        "https://gemini.google.com/*",
+        "https://www.perplexity.ai/*",
+        "https://perplexity.ai/*",
+        "https://grok.com/*",
+        "https://chat.deepseek.com/*"
+      ],
+      "js": [
+        "content.js"
+      ],
+      "run_at": "document_idle"
+    }
+  ],
+  "commands": {
+    "save-clipboard": {
+      "suggested_key": {
+        "default": "Ctrl+Shift+8",
+        "mac": "Command+Shift+8"
+      },
+      "description": "Save the copied answer to pockénotes (for desktop apps)",
+      "global": true
+    }
+  },
+  "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAtB5X1m+hajCY7nx4geRy0xngUfQqqvFZifz+h9HaW36C0adqfi+RdqRx40WGLu/l+dMP9mQhcwFOjON99ziUTYva2W9FTzZNg9eO3K/Kmc5FuhFmWQl6O82M+aE65RARPrWTzPvPQroKiGOPqFDfw3tnmU83gGcTa/Vyb6vMr9nAVgvto77/dXoP4mlTcO1aAlf0t1OwfpXtJUixGyl+5ttJEJxE0TyJmPtoM2B2MTN7gTcvBJBGbjiDhjFMKtSrooiAzEKUhTH8C/IAw07m/EDo/vbrnu0YbmOPcagCV3o60fRymEXwzY8ZEGFNMHAJ2Ooh9ecTgkVawES0t2iyYQIDAQAB"
+}

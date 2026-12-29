@@ -1,0 +1,49 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>pockénotes</title>
+<link rel="stylesheet" href="katex/katex.min.css"><link rel="stylesheet" href="app.css">
+</head>
+<body>
+<aside id="side" data-aria="notesList">
+  <header class="side-head">
+    <strong class="mark"><img src="icons/48.png" alt="">pockénotes</strong>
+    <button id="close-side" class="btn quiet narrow-only" type="button" data-t="close"></button>
+  </header>
+  <input id="q" type="search" data-aria="search" autocomplete="off" spellcheck="false">
+  <div class="side-actions">
+    <button id="new-doc" class="btn" type="button" data-t="newNote"></button>
+    <button id="new-folder" class="btn" type="button" data-t="newFolder"></button>
+    <button id="paste" class="btn" type="button" data-t="paste" data-tip="pasteTip"></button>
+  </div>
+  <nav id="tree" data-aria="notesList"></nav>
+  <footer class="side-foot">
+    <button id="disk" class="disk" type="button"></button>
+    <div class="foot-row"><button id="open-settings" class="btn" type="button" data-t="settings"></button></div>
+  </footer>
+</aside>
+<div id="scrim"></div>
+<main id="main">
+  <header class="bar">
+    <button id="open-side" class="btn" type="button" data-t="list"></button>
+    <span id="crumb"></span>
+    <span class="grow"></span>
+    <button id="edit" class="btn" type="button" data-tip="editTip"></button>
+    <button id="copy" class="btn" type="button" data-t="copy" data-tip="copyTip"></button>
+    <button id="popout" class="btn" type="button" data-t="popout" data-tip="popoutTip"></button>
+  </header>
+  <div id="page"></div>
+</main>
+<dialog id="settings" aria-labelledby="set-title">
+  <div class="set-head"><h2 id="set-title" data-t="settings"></h2><button id="close-settings" class="btn" type="button" data-t="close"></button></div>
+  <div class="set-row"><label for="lang" data-t="language"></label><select id="lang"></select></div>
+  <div class="set-row"><label for="opt-panel" data-t="optPanel"></label><input id="opt-panel" type="checkbox"></div>
+  <div class="set-row"><div><span data-t="shortcut"></span><small id="keys"></small></div><button id="keys-change" class="btn" type="button" data-t="change"></button></div>
+  <p class="set-foot"><span data-t="about"></span> <a id="repo" href="https://github.com/jhkamo/pockenotes" target="_blank" rel="noopener">GitHub</a></p>
+</dialog>
+<div id="menu" role="menu"></div>
+<div id="toast" role="status"></div>
+<script src="app.js"></script>
+</body>
+</html>

@@ -1,0 +1,19 @@
+{
+  "name": "pockenotes",
+  "version": "1.1.0",
+  "private": true,
+  "description": "A light notepad for single AI answers, whichever AI they came from.",
+  "license": "MIT",
+  "type": "module",
+  "scripts": {
+    "build": "bash build.sh",
+    "test": "bash build.sh && node test/i18n.mjs && python3 test/e2e.py"
+  },
+  "devDependencies": {
+    "esbuild": "^0.28.2",
+    "highlight.js": "^11.13.0",
+    "katex": "^0.19.4",
+    "markdown-it": "^15.2.2",
+    "markdown-it-cjk-friendly": "^3.0.0"
+  }
+}

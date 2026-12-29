@@ -1,0 +1,398 @@
+var __pockenotesSel = (() => {
+  var __defProp = Object.defineProperty;
+  var __getOwnPropDesc = Object.getOwnPropertyDescriptor;
+  var __getOwnPropNames = Object.getOwnPropertyNames;
+  var __hasOwnProp = Object.prototype.hasOwnProperty;
+  var __export = (target, all) => {
+    for (var name in all)
+      __defProp(target, name, { get: all[name], enumerable: true });
+  };
+  var __copyProps = (to, from, except, desc) => {
+    if (from && typeof from === "object" || typeof from === "function") {
+      for (let key of __getOwnPropNames(from))
+        if (!__hasOwnProp.call(to, key) && key !== except)
+          __defProp(to, key, { get: () => from[key], enumerable: !(desc = __getOwnPropDesc(from, key)) || desc.enumerable });
+    }
+    return to;
+  };
+  var __toCommonJS = (mod) => __copyProps(__defProp({}, "__esModule", { value: true }), mod);
+
+  // src/selection.js
+  var selection_exports = {};
+  __export(selection_exports, {
+    default: () => selection_default
+  });
+
+  // src/html2md.js
+  var BLOCK = new Set("P DIV SECTION ARTICLE MAIN HEADER FOOTER UL OL LI PRE BLOCKQUOTE TABLE H1 H2 H3 H4 H5 H6 HR DL DT DD FIGURE FIGCAPTION DETAILS SUMMARY CODE-BLOCK RESPONSE-ELEMENT TABLE-BLOCK".split(" "));
+  var BLOCK_SEL = "p,div,section,article,ul,ol,pre,blockquote,table,h1,h2,h3,h4,h5,h6,hr,dl,figure,details,code-block,table-block,.katex-display,.math-block";
+  var SKIP = 'button,svg,style,script,noscript,template,select,textarea,.sr-only,.cdk-visually-hidden,[data-cds="TurnStatus"],[data-cds="MessageActions"],[data-testid="message-actions"],message-actions,model-thoughts,.cm-gutters,.linenumber,.react-syntax-highlighter-line-number,.table-footer,.citation-nbsp,sources-carousel-inline,.pockenotes-skip';
+  var LANGS = new Set("python py javascript js typescript ts jsx tsx java c cpp c++ c# csharp go rust ruby php swift kotlin scala r matlab julia fortran sql html xml css scss json yaml yml toml ini bash sh shell zsh powershell console terminal text plaintext txt plain markdown md latex tex makefile dockerfile docker diff lua perl haskell mathematica wolfram verilog vhdl assembly asm graphql mermaid csv http nginx vim arduino cmake objective-c dart elixir clojure lisp ocaml".split(" ").concat(["plain text"]));
+  var LANG_FIX = { "c++": "cpp", "c#": "csharp", "plain text": "text", plaintext: "text", 코드: "" };
+  function htmlToMarkdown(root) {
+    const stats = { mathLost: 0 };
+    const doc = root.ownerDocument;
+    const isEl = (n) => n.nodeType === 1;
+    const skip = (n) => isEl(n) && !n.closest(".katex") && n.matches(SKIP);
+    function texOf(el) {
+      const holder = el.matches("[data-math]") ? el : el.closest("[data-math]") || el.querySelector("[data-math]");
+      if (holder) return holder.getAttribute("data-math");
+      const ann = el.querySelector('annotation[encoding="application/x-tex"], annotation');
+      if (ann && ann.textContent.trim()) return ann.textContent;
+      const alt = el.matches("math[alttext]") ? el : el.querySelector("math[alttext]");
+      if (alt) return alt.getAttribute("alttext");
+      const other = el.closest("[data-tex],[data-latex]") || el.querySelector("[data-tex],[data-latex]");
+      if (other) return other.getAttribute("data-tex") || other.getAttribute("data-latex");
+      return null;
+    }
+    const isDisplayMath = (el) => isEl(el) && el.matches('.katex-display, .math-block, div[data-math], math[display="block"], mjx-container[display="true"]');
+    const isInlineMath = (el) => isEl(el) && el.matches(".katex, .math-inline, span[data-math], math, mjx-container");
+    function math(el, display) {
+      let tex = texOf(el);
+      if (tex == null || !tex.trim()) {
+        stats.mathLost++;
+        const h = el.querySelector(".katex-html") || el;
+        return "`" + (h.textContent || "formula").replace(/[\u200b\s]+/g, " ").replace(/`/g, "").trim() + "`";
+      }
+      tex = tex.trim();
+      return display ? "$$\n" + tex.replace(/\s*\n\s*/g, "\n") + "\n$$" : "$" + tex.replace(/\s*\n\s*/g, " ") + "$";
+    }
+    function esc(s) {
+      return s.replace(/\\(?=[\\`*_{}\[\]()#+\-.!$|<>~])/g, "\\\\").replace(/([*`$])/g, "\\$1").replace(/(^|[^\p{L}\p{N}])_|_(?=[^\p{L}\p{N}]|$)/gu, (m, a) => (a !== void 0 ? a : "") + "\\_").replace(/~~/g, "\\~~").replace(/\[(?=[^\]]*\]\()/g, "\\[").replace(/<(?=[a-zA-Z/!?])/g, "\\<");
+    }
+    const escLineStart = (s) => s.replace(/^(\s*)(#{1,6}\s|[-+]\s|>|={3,}|-{3,})/, "$1\\$2").replace(/^(\s*\d+)([.)]\s)/, "$1\\$2");
+    function wrap(mark, s) {
+      const m = s.match(/^(\s*)([\s\S]*?)(\s*)$/);
+      return m[2] ? m[1] + mark + m[2] + mark + m[3] : s;
+    }
+    function codeSpan(t) {
+      const run = Math.max(0, ...(t.match(/`+/g) || []).map((x) => x.length));
+      const f = "`".repeat(run + 1);
+      const pad = /^`|`$/.test(t) ? " " : "";
+      return f + pad + t + pad + f;
+    }
+    function inline(node, ctx = {}) {
+      let out = "";
+      for (const n of node.childNodes) out += inlineOne(n, ctx);
+      return out;
+    }
+    function inlineOne(n, ctx) {
+      if (n.nodeType === 3) return esc(n.nodeValue.replace(/[\u200b\ufeff]/g, "").replace(/\s+/g, " "));
+      if (!isEl(n) || skip(n)) return "";
+      if (isDisplayMath(n)) return math(n, false);
+      if (isInlineMath(n)) return math(n, false);
+      if (n.hasAttribute("data-pplx-citation-url")) {
+        const u = n.getAttribute("data-pplx-citation-url");
+        return /^https?:/.test(u) ? `[${esc(n.textContent.trim() || "source")}](${url(u)})` : "";
+      }
+      switch (n.tagName) {
+        case "BR":
+          return ctx.cell ? "<br>" : "  \n";
+        case "STRONG":
+        case "B":
+          return ctx.bold ? inline(n, ctx) : wrap("**", inline(n, { ...ctx, bold: true }));
+        case "EM":
+        case "I":
+          return ctx.em ? inline(n, ctx) : wrap("*", inline(n, { ...ctx, em: true }));
+        case "DEL":
+        case "S":
+          return wrap("~~", inline(n, ctx));
+        case "CODE":
+        case "KBD":
+        case "SAMP":
+          return n.textContent ? codeSpan(n.textContent.replace(/\s+/g, " ")) : "";
+        case "SUB":
+        case "SUP": {
+          const t = n.tagName.toLowerCase(), c = inline(n, ctx).trim();
+          return !c ? "" : /^\[.*\]\(.*\)$/.test(c) ? c : `<${t}>${c}</${t}>`;
+        }
+        case "A": {
+          const h = n.getAttribute("href") || "", t = inline(n, ctx).trim();
+          if (!t) return "";
+          if (!h || /^(#|javascript:)/i.test(h)) return t;
+          let abs = h;
+          try {
+            abs = new URL(h, doc.baseURI).href;
+          } catch {
+          }
+          return `[${t}](${url(abs)})`;
+        }
+        case "IMG": {
+          const s = n.currentSrc || n.src || "";
+          if (!/^(https?:|data:image)/.test(s)) return n.alt ? `*[image: ${esc(n.alt)}]*` : "*[image]*";
+          return `![${(n.alt || "").replace(/[\[\]\n]/g, " ")}](${url(s)})`;
+        }
+        case "INPUT":
+          return n.type === "checkbox" ? n.checked || n.hasAttribute("checked") ? "[x] " : "[ ] " : "";
+        default: {
+          const s = inline(n, ctx);
+          return BLOCK.has(n.tagName) && s && ctx.cell ? s + "<br>" : s;
+        }
+      }
+    }
+    const url = (u) => u.replace(/\(/g, "%28").replace(/\)/g, "%29").replace(/\s/g, "%20");
+    function codeText(el) {
+      let out = "";
+      const walk = (n) => {
+        if (n.nodeType === 3) {
+          out += n.nodeValue;
+          return;
+        }
+        if (!isEl(n) || n.matches("button,svg,style,.cm-gutters,.linenumber,.react-syntax-highlighter-line-number,.sr-only")) return;
+        if (n.tagName === "BR") {
+          if (!(n.parentElement.matches(".cm-line") && n.parentElement.childNodes.length === 1)) out += "\n";
+          return;
+        }
+        const line = n.matches(".cm-line, div, tr, li");
+        if (line && out && !out.endsWith("\n")) out += "\n";
+        const before = out.length;
+        n.childNodes.forEach(walk);
+        if (line && (out.length === before || !out.endsWith("\n"))) out += "\n";
+      };
+      el.childNodes.forEach(walk);
+      return out.replace(/\u00a0/g, " ").replace(/[\u200b\ufeff]/g, "").replace(/\n+$/, "");
+    }
+    const langName = (s) => {
+      const l = s.trim().toLowerCase();
+      return LANGS.has(l) ? LANG_FIX[l] ?? l : null;
+    };
+    function leftover(el, pre) {
+      let t = "";
+      const walk = (n) => {
+        if (n === pre) return;
+        if (n.nodeType === 3) t += n.nodeValue + " ";
+        else if (isEl(n) && !n.matches("button,svg,style,script,.sr-only")) n.childNodes.forEach(walk);
+      };
+      el.childNodes.forEach(walk);
+      return t.replace(/\s+/g, " ").trim();
+    }
+    const codeOwner = /* @__PURE__ */ new Map();
+    function planCode() {
+      for (const pre of root.querySelectorAll("pre")) {
+        if (pre.closest(".katex") || pre.parentElement.closest("pre")) continue;
+        const inner = pre.querySelector(".cm-content") || pre.querySelector("code") || pre;
+        const cls = [inner, pre, ...pre.querySelectorAll("code")].map((e) => (e.getAttribute("class") || "") + " " + (e.getAttribute("data-language") ? "language-" + e.getAttribute("data-language") : "")).join(" ");
+        let lang = (cls.match(/(?:language|lang)-([\w+#.-]+)/) || [])[1] || "";
+        if (!lang && inner !== pre) lang = langName(leftover(pre, inner)) || "";
+        let owner = pre;
+        for (let p = pre.parentElement; p && p !== root && root.contains(p); p = p.parentElement) {
+          if (/^(LI|BLOCKQUOTE|P|TD|TH|UL|OL)$/.test(p.tagName) || p.querySelectorAll("pre").length !== 1) break;
+          const rest = leftover(p, pre);
+          if (rest && langName(rest) == null && !p.matches("code-block")) break;
+          if (rest && !lang) lang = langName(rest) || "";
+          owner = p;
+        }
+        codeOwner.set(owner, { inner, lang: LANG_FIX[lang.toLowerCase()] ?? lang.toLowerCase() });
+      }
+      for (const cb of root.querySelectorAll("code-block")) {
+        if (cb.querySelector("pre") || codeOwner.has(cb)) continue;
+        const inner = cb.querySelector("code");
+        if (inner) codeOwner.set(cb, { inner, lang: langName(leftover(cb, inner)) || "" });
+      }
+    }
+    function fence({ inner, lang }) {
+      const t = codeText(inner);
+      const run = Math.max(2, ...(t.match(/^\s*`{3,}/gm) || []).map((x) => x.trim().length));
+      const f = "`".repeat(run + 1);
+      return f + lang + "\n" + t + "\n" + f;
+    }
+    function cell(td) {
+      return inline(td, { cell: true }).replace(/(<br>)+\s*$/, "").replace(/\s*\n\s*/g, " ").trim().replace(/(?<!\\)\$((?:\\.|[^$\\])+)\$/g, (_, t) => "$" + t.replace(/\\\|/g, "\\Vert ").replace(/\|/g, "\\vert ") + "$").replace(/(?<!\\)\|/g, "\\|");
+    }
+    function table(t) {
+      const rows = [...t.rows].filter((r) => r.closest("table") === t).map((r) => [...r.cells]);
+      if (!rows.length) return "";
+      const w = Math.max(...rows.map((r) => r.length));
+      const line = (c) => "| " + Array.from({ length: w }, (_, i) => c[i] ?? "").join(" | ") + " |";
+      const al = Array.from({ length: w }, (_, i) => {
+        const c = rows[0][i];
+        const a = c && (c.style.textAlign || c.getAttribute("align") || "");
+        return a === "right" ? "---:" : a === "center" ? ":---:" : "---";
+      });
+      const body = rows.map((r) => line(r.map(cell)));
+      return [body[0], line(al), ...body.slice(1)].join("\n");
+    }
+    const isBlock = (n) => isEl(n) && !(n.closest(".katex") && !isDisplayMath(n)) && (codeOwner.has(n) || isDisplayMath(n) || BLOCK.has(n.tagName) || !isInlineMath(n) && n.querySelector(BLOCK_SEL) !== null);
+    function blocks(node) {
+      const out = [];
+      let run = "";
+      const flush = () => {
+        const s = run.replace(/^(\s|\\\n)+|\s+$/g, "").replace(/^(\[[ x]\])\s+/, "$1 ").replace(/[ \t]+\n(?=[ \t]*\n)/g, "\n").replace(/\n[ \t]+/g, "\n");
+        if (s) out.push(s.split("\n").map(escLineStart).join("\n"));
+        run = "";
+      };
+      for (const n of node.childNodes) {
+        if (isEl(n) && skip(n)) continue;
+        if (isBlock(n)) {
+          flush();
+          const b = block(n);
+          if (b) out.push(...Array.isArray(b) ? b : [b]);
+        } else run += inlineOne(n, {});
+      }
+      flush();
+      return out;
+    }
+    function list(el) {
+      const ordered = el.tagName === "OL";
+      let i = parseInt(el.getAttribute("start") || "1", 10);
+      const items = [];
+      let loose = false;
+      for (const li of el.children) {
+        if (skip(li)) continue;
+        if (li.tagName !== "LI") {
+          const b = blocks(li);
+          if (b.length) items.push(b.join("\n\n"));
+          continue;
+        }
+        const mark = ordered ? `${li.value > 0 ? i = li.value : i}. ` : "- ";
+        i++;
+        const bs = blocks(li);
+        const pad = " ".repeat(mark.length);
+        let s = bs[0] ?? "";
+        for (let k = 1; k < bs.length; k++) {
+          const tight = /^([-*] |\d+[.)] )/.test(bs[k]);
+          if (!tight) loose = true;
+          s += (tight ? "\n" : "\n\n") + bs[k];
+        }
+        items.push(mark + s.split("\n").map((l, k) => k && l ? pad + l : l).join("\n"));
+      }
+      return items.join(loose ? "\n\n" : "\n");
+    }
+    function block(el) {
+      if (codeOwner.has(el)) return fence(codeOwner.get(el));
+      if (isDisplayMath(el)) return math(el, true);
+      const h = /^H([1-6])$/.exec(el.tagName);
+      if (h) {
+        const t = inline(el).replace(/\s*\n\s*/g, " ").trim();
+        return t && "#".repeat(+h[1]) + " " + t;
+      }
+      switch (el.tagName) {
+        case "HR":
+          return "---";
+        case "UL":
+        case "OL":
+          return list(el);
+        case "TABLE":
+          return table(el);
+        case "BLOCKQUOTE":
+          return blocks(el).join("\n\n").split("\n").map((l) => l ? "> " + l : ">").join("\n");
+        default:
+          return blocks(el);
+      }
+    }
+    planCode();
+    let md;
+    if (codeOwner.has(root)) md = fence(codeOwner.get(root));
+    else if (/^(PRE|UL|OL|TABLE|BLOCKQUOTE|H[1-6])$/.test(root.tagName)) md = [].concat(block(root)).join("\n\n");
+    else md = blocks(root).join("\n\n");
+    return { md: md.trim(), mathLost: stats.mathLost };
+  }
+
+  // src/sites.js
+  var SITES = [
+    {
+      id: "chatgpt",
+      name: "ChatGPT",
+      host: /(^|\.)(chatgpt\.com|chat\.openai\.com)$/,
+      units: [
+        '[data-chatgpt-search-message-ids]:has([data-markdown-text-style="assistant-message"])',
+        '[data-markdown-text-style="assistant-message"]',
+        '[data-message-author-role="assistant"]'
+      ],
+      body: '[data-markdown-text-style="assistant-message"], .markdown',
+      user: '[data-user-message-bubble] .whitespace-pre-wrap, [data-message-author-role="user"] .whitespace-pre-wrap'
+    },
+    {
+      id: "claude",
+      name: "Claude",
+      host: /(^|\.)claude\.ai$/,
+      units: ['[data-testid="assistant-message"]', '[data-cds="AssistantMessage"]', ".font-claude-response:not(.font-claude-response .font-claude-response)", "[data-is-streaming]"],
+      body: ".standard-markdown, .progressive-markdown",
+      user: '[data-testid="user-message"]'
+    },
+    {
+      id: "gemini",
+      name: "Gemini",
+      host: /(^|\.)gemini\.google\.com$/,
+      units: ["model-response"],
+      body: ".markdown-main-panel, message-content .markdown",
+      user: "user-query .query-text, user-query .query-content"
+    },
+    {
+      id: "perplexity",
+      name: "Perplexity",
+      host: /(^|\.)perplexity\.ai$/,
+      units: [".prose.inline", '.prose[data-renderer="lm"]', '[id^="markdown-content-"]'],
+      body: null,
+      user: '[class*="group/user-bubble"] [data-renderer="lm"], h1 .select-text, span.select-text'
+    },
+    {
+      id: "grok",
+      name: "Grok",
+      host: /(^|\.)grok\.com$/,
+      units: ['[id^="response-"]:has(.response-content-markdown):not(.items-end)', ".response-content-markdown"],
+      body: ".response-content-markdown",
+      user: ".items-end .response-content-markdown, .items-end .whitespace-pre-wrap"
+    },
+    {
+      id: "deepseek",
+      name: "DeepSeek",
+      host: /(^|\.)chat\.deepseek\.com$/,
+      units: [".ds-message:has(.ds-markdown)", ".ds-markdown"],
+      body: ".ds-markdown",
+      user: ".ds-message:not(:has(.ds-markdown))"
+    }
+  ];
+  var siteFor = (hostname) => SITES.find((s) => s.host.test(hostname)) || null;
+  function unitFrom(site, el) {
+    if (!el || !el.closest) return null;
+    for (const sel of site.units) {
+      const u = el.closest(sel);
+      if (u) {
+        if (site.id === "perplexity" && u.closest('[class*="group/user-bubble"]')) return null;
+        return u;
+      }
+    }
+    return null;
+  }
+  function questionFor(site, unit) {
+    const users = [...document.querySelectorAll(site.user)];
+    let last = null;
+    for (const u of users) {
+      if (u.compareDocumentPosition(unit) & Node.DOCUMENT_POSITION_FOLLOWING && !u.contains(unit)) last = u;
+    }
+    if (!last) return "";
+    const c = last.cloneNode(true);
+    c.querySelectorAll(".cdk-visually-hidden, .sr-only, button, svg, style, script").forEach((n) => n.remove());
+    c.querySelectorAll("p, br, li, div").forEach((n) => n.append("\n"));
+    return c.textContent.replace(/[ \t\u00a0]+/g, " ").replace(/\s*\n\s*/g, "\n").trim();
+  }
+
+  // src/selection.js
+  var selection_default = (() => {
+    const s = getSelection();
+    if (!s || !s.rangeCount) return null;
+    const r = s.getRangeAt(0).cloneRange();
+    const el = (n) => n.nodeType === 1 ? n : n.parentElement;
+    const a = el(r.startContainer).closest("[data-math], .katex-display, .katex"), b = el(r.endContainer).closest("[data-math], .katex-display, .katex");
+    if (a) r.setStartBefore(a);
+    if (b) r.setEndAfter(b);
+    const box = document.createElement("div");
+    const pre = el(r.commonAncestorContainer).closest("pre");
+    if (pre) {
+      const p = document.createElement("pre");
+      p.append(r.cloneContents());
+      box.append(p);
+    } else {
+      const li = el(r.commonAncestorContainer).closest("ul,ol");
+      const inner = li ? document.createElement(li.tagName) : box;
+      inner.append(r.cloneContents());
+      if (inner !== box) box.append(inner);
+    }
+    const site = siteFor(location.hostname);
+    const unit = site && unitFrom(site, el(r.startContainer));
+    return { md: htmlToMarkdown(box).md, source: site ? site.name : document.title.slice(0, 40), question: unit ? questionFor(site, unit) : "" };
+  })();
+  return __toCommonJS(selection_exports);
+})();
+__pockenotesSel.default
