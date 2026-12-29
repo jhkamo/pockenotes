@@ -2,7 +2,7 @@
   "manifest_version": 3,
   "name": "pockénotes – a pocket for AI answers",
   "short_name": "pockénotes",
-  "version": "1.1.0",
+  "version": "1.1.1",
   "description": "Save single answers from ChatGPT, Claude, Gemini and more into one light notepad, with math, code and tables intact.",
   "minimum_chrome_version": "116",
   "icons": {

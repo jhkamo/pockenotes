@@ -1,4 +1,6 @@
 // Turns an answer as drawn on screen (HTML) back into Markdown.
+import { findBoxes, arrowBetween, boxMarkdown } from './boxes.js';
+
 const BLOCK = new Set('P DIV SECTION ARTICLE MAIN HEADER FOOTER UL OL LI PRE BLOCKQUOTE TABLE H1 H2 H3 H4 H5 H6 HR DL DT DD FIGURE FIGCAPTION DETAILS SUMMARY CODE-BLOCK RESPONSE-ELEMENT TABLE-BLOCK'.split(' '));
 const BLOCK_SEL = 'p,div,section,article,ul,ol,pre,blockquote,table,h1,h2,h3,h4,h5,h6,hr,dl,figure,details,code-block,table-block,.katex-display,.math-block';
 const SKIP = 'button,svg,style,script,noscript,template,select,textarea,.sr-only,.cdk-visually-hidden,[data-cds="TurnStatus"],[data-cds="MessageActions"],[data-testid="message-actions"],message-actions,model-thoughts,.cm-gutters,.linenumber,.react-syntax-highlighter-line-number,.table-footer,.citation-nbsp,sources-carousel-inline,.pockenotes-skip';
@@ -8,6 +10,7 @@ const LANG_FIX = { 'c++': 'cpp', 'c#': 'csharp', 'plain text': 'text', plaintext
 export function htmlToMarkdown(root) {
   const stats = { mathLost: 0 };
   const doc = root.ownerDocument;
+  const boxes = findBoxes(root);
 
   const isEl = (n) => n.nodeType === 1;
   const skip = (n) => isEl(n) && !n.closest('.katex') && n.matches(SKIP);
@@ -182,7 +185,7 @@ export function htmlToMarkdown(root) {
   }
 
   // ---- blocks ----
-  const isBlock = (n) => isEl(n) && !(n.closest('.katex') && !isDisplayMath(n)) && (codeOwner.has(n) || isDisplayMath(n) || BLOCK.has(n.tagName) || (!isInlineMath(n) && n.querySelector(BLOCK_SEL) !== null));
+  const isBlock = (n) => isEl(n) && !(n.closest('.katex') && !isDisplayMath(n)) && (boxes.has(n) || codeOwner.has(n) || isDisplayMath(n) || BLOCK.has(n.tagName) || (!isInlineMath(n) && n.querySelector(BLOCK_SEL) !== null));
 
   function blocks(node) {
     const out = [];
@@ -193,6 +196,8 @@ export function htmlToMarkdown(root) {
       run = '';
     };
     for (const n of node.childNodes) {
+      const arrow = isEl(n) && arrowBetween(n, boxes);
+      if (arrow) { flush(); out.push(arrow); continue; }
       if (isEl(n) && skip(n)) continue;
       if (isBlock(n)) { flush(); const b = block(n); if (b) out.push(...(Array.isArray(b) ? b : [b])); }
       else run += inlineOne(n, {});
@@ -223,13 +228,14 @@ export function htmlToMarkdown(root) {
     return items.join(loose ? '\n\n' : '\n');
   }
   function block(el) {
+    if (boxes.has(el)) { const parts = blocks(el); return parts.length ? boxMarkdown(boxes.get(el), parts) : ''; }
     if (codeOwner.has(el)) return fence(codeOwner.get(el));
     if (isDisplayMath(el)) return math(el, true);
     const h = /^H([1-6])$/.exec(el.tagName);
     if (h) { const t = inline(el).replace(/\s*\n\s*/g, ' ').trim(); return t && '#'.repeat(+h[1]) + ' ' + t; }
     switch (el.tagName) {
       case 'HR': return '---';
-      case 'UL': case 'OL': return list(el);
+      case 'UL': case 'OL': return [...el.children].some((li) => boxes.has(li)) ? blocks(el) : list(el);
       case 'TABLE': return table(el);
       case 'BLOCKQUOTE': return blocks(el).join('\n\n').split('\n').map((l) => (l ? '> ' + l : '>')).join('\n');
       default: return blocks(el);

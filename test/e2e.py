@@ -46,6 +46,20 @@ with sync_playwright() as p:
     pg.goto('https://gemini.google.com/app/1'); pg.hover('model-response .math-inline'); pg.wait_for_timeout(200); pg.click(bar + '.save'); pg.wait_for_timeout(500)
     x = [x for x in docs() if x['meta']['source'] == 'Gemini']; ok('Gemini answer', x and x[0]['md'] == '$$\nE = mc^2\n$$\n\ninline $\\alpha$' and x[0]['meta']['question'] == 'A question for Gemini', x)
 
+    print('-- boxes and diagrams')
+    svg = '<div class=ar><svg width=20 height=20 viewBox="0 0 20 20"><path d="M10 2v14M5 11l5 5 5-5" stroke="currentColor" fill="none"/></svg></div>'
+    box = lambda t, s='', c='b': f'<div class="{c}"><div class=t>{t}</div>' + (f'<div class=s>{s}</div>' if s else '') + '</div>'
+    figure = ('<style>:root{color-scheme:dark}body{background:#000;color:#eee}.o{border:1px solid oklch(0.4 0 0);background:#1c1c1c;border-radius:20px;padding:16px;display:flex;flex-direction:column;gap:10px;align-items:stretch}.b,.g{border:1px solid #444;border-radius:8px;padding:14px;text-align:center}.g{border-color:transparent;background:rgb(32,38,32)}.t{font-weight:600}.ar{display:flex;justify-content:center}.r{display:flex;gap:12px;align-items:center}.r .b{flex:1}</style>'
+      '<p>Before</p><div class=o>' + box('Short bath correlation time', 'The kernel is <strong>narrow</strong>: $5') + svg + box('Markov approximation') + svg + box('Markovian dynamics', 'GKSL evolution', 'g') + '</div><p>After</p>'
+      '<div class="o r" style="flex-direction:row">' + box('Left') + svg + box('Right') + '</div><p>Plain text with <code style="border:1px solid #888;border-radius:4px;display:inline-block;padding:20px 40px">code</code></p><div class=o><pre><code class="language-python">x = 1</code></pre></div>')
+    c.unroute('https://chatgpt.com/**'); c.route('https://chatgpt.com/**', serve(chatgpt([('Boxes please', figure)]))); pg.goto('https://chatgpt.com/c/9'); pg.hover('[data-markdown-text-style] p >> nth=0'); pg.wait_for_timeout(200)
+    if os.environ.get('SHOTS'): pg.screenshot(path=os.environ['SHOTS'] + '/box-page.png')
+    pg.click(bar + '.save'); pg.wait_for_timeout(500); d = [x for x in docs() if x['meta']['question'] == 'Boxes please'][0]
+    ok('boxes, arrows and colors are kept', d['md'].startswith('Before\n\n> [!box]\n>\n> > [!box|center] Short bath correlation time\n> > The kernel is **narrow**: \\$5\n>\n> ↓\n>\n> > [!box|center] Markov approximation\n>\n> ↓\n>\n> > [!box|center green] Markovian dynamics\n> > GKSL evolution\n\nAfter\n\n> [!box|row]\n>\n> > [!box|center] Left\n>\n> →\n>\n> > [!box|center] Right\n\nPlain text with `code`\n\n```python\nx = 1\n```'), d['md'])
+    a.evaluate("(id)=>{location.hash=id}", d['id']); a.reload(); a.wait_for_selector('.callout'); ok('boxes are drawn in the note', a.locator('.callout.box').count() == 7 and a.locator('.callout.green').count() == 1 and a.locator('.arrow').count() == 3 and '[!' not in a.inner_text('.body'), a.inner_html('.body')[:1500])
+    if os.environ.get('SHOTS'): a.emulate_media(color_scheme='dark'); a.wait_for_timeout(200); a.screenshot(path=os.environ['SHOTS'] + '/box-note.png'); a.emulate_media(color_scheme='light')
+    a.evaluate("(id)=>__pockenotes.db.removeRaw(id)", d['id']); a.evaluate("()=>{location.hash=''}"); c.unroute('https://chatgpt.com/**'); c.route('https://chatgpt.com/**', serve(chatgpt([('What is non-Markovian decay?', html), ('The second question', '<p>Short answer <strong>two</strong></p>')])))
+
     print('-- reading and editing')
     a.bring_to_front(); a.reload(); a.wait_for_selector('.doc'); a.evaluate("()=>{const r=document.querySelector('.row.folder .name'); if(r.getAttribute('aria-expanded')!=='true') r.click()}"); a.click('.row.doc >> text=non-Markovian'); a.wait_for_timeout(400)
     ok('math renders', a.locator('.tex-error').count() == 0 and a.locator('.body .katex').count() == 7); ok('bold before Korean particles', a.locator('.body strong').first.inner_text() == '메모리 커널(memory kernel)')

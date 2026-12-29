@@ -23,6 +23,123 @@ var __pockenotesSel = (() => {
     default: () => selection_default
   });
 
+  // src/boxes.js
+  var SCAN = "div,section,article,aside,figure,li,a,span";
+  var NOT_BOX = 'pre,code,table,blockquote,button,.katex,.katex-display,[data-math],code-block,table-block,[data-testid*="citation"],sup';
+  var ARROW = /^[\s→←↑↓⇒⇐⇑⇓➜➔⟶⟵▼▶▲◀]+$/;
+  var ctx;
+  var cache = /* @__PURE__ */ new Map();
+  function rgba(s) {
+    if (cache.has(s)) return cache.get(s);
+    ctx ||= Object.assign(document.createElement("canvas"), { width: 1, height: 1 }).getContext("2d", { willReadFrequently: true });
+    ctx.clearRect(0, 0, 1, 1);
+    ctx.fillStyle = "#0000";
+    ctx.fillStyle = s;
+    ctx.fillRect(0, 0, 1, 1);
+    const c = [...ctx.getImageData(0, 0, 1, 1).data];
+    cache.set(s, c);
+    return c;
+  }
+  var drawn = (color) => rgba(color)[3] > 8;
+  function findBoxes(root) {
+    const out = /* @__PURE__ */ new Map();
+    if (!root.isConnected || !root.getBoundingClientRect().width) return out;
+    const shown = (el) => {
+      const r = el.getBoundingClientRect();
+      return r.width >= 60 && r.height >= 24;
+    };
+    const words = (el) => el.textContent.replace(/\s+/g, " ").trim();
+    const behind = (el) => {
+      for (let p = el.parentElement; p; p = p.parentElement) {
+        const b = getComputedStyle(p).backgroundColor;
+        if (rgba(b)[3] > 8) return rgba(b);
+      }
+      return [255, 255, 255, 255];
+    };
+    for (const el of root.querySelectorAll(SCAN)) {
+      if (el.closest(NOT_BOX) || !shown(el)) continue;
+      const text = words(el);
+      if (!text || ARROW.test(text)) continue;
+      const cs = getComputedStyle(el);
+      if (cs.display.startsWith("inline") && cs.display !== "inline-flex" && cs.display !== "inline-block" && cs.display !== "inline-grid") continue;
+      const sides = ["Top", "Right", "Bottom", "Left"].filter((s) => parseFloat(cs[`border${s}Width`]) >= 0.5 && !/none|hidden/.test(cs[`border${s}Style`]) && drawn(cs[`border${s}Color`])).length;
+      const ring = /(?:^|\)\s*|,\s*)0px 0px 0px (?:0\.5|1|1\.5|2)px/.test(cs.boxShadow) && drawn(cs.boxShadow.match(/^(?:[a-z-]+\([^)]*\)|\S+)/)[0]);
+      let fill = false, tone = "";
+      const bg = rgba(cs.backgroundColor);
+      if (bg[3] > 8) {
+        const b = behind(el), a = bg[3] / 255, seen = [0, 1, 2].map((i) => bg[i] * a + b[i] * (1 - a));
+        fill = parseFloat(cs.borderTopLeftRadius) >= 4 && Math.max(...seen.map((v, i) => Math.abs(v - b[i]))) >= 4;
+        const [r, g, bl] = seen, hi = Math.max(...seen), lo = Math.min(...seen);
+        if (hi - lo >= 5) tone = hi === g && g - r >= 3 ? "green" : hi === bl ? "blue" : r - g < (r - bl) * 0.55 ? "yellow" : "red";
+      }
+      if (sides < 3 && !ring && !fill) continue;
+      const only = el.querySelector("pre,table,img,.katex-display,canvas");
+      if (only && words(only) === text) continue;
+      out.set(el, { ...firstLine(el), tone, row: false });
+    }
+    for (const [el] of [...out]) {
+      const p = [...out.keys()].find((o) => o !== el && o.contains(el) && words(o) === words(el) && !between(o, el));
+      if (p) {
+        if (!out.get(p).tone) out.get(p).tone = out.get(el).tone;
+        out.delete(el);
+      }
+    }
+    for (const [el, b] of out) {
+      const k = [...out.keys()].filter((o) => o !== el && el.contains(o) && ![...out.keys()].some((m) => m !== el && m !== o && el.contains(m) && m.contains(o)));
+      if (b.center && k.some((o) => o.contains(firstText(el)))) b.center = false;
+      if (k.length > 1) b.row = Math.abs(k[0].getBoundingClientRect().top - k[1].getBoundingClientRect().top) < 8;
+    }
+    return out;
+  }
+  var between = (outer, inner) => !!outer.querySelector("svg,img") && ![...outer.querySelectorAll("svg,img")].every((s) => inner.contains(s));
+  function firstText(el) {
+    const w = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
+    while (w.nextNode()) if (w.currentNode.nodeValue.trim()) return w.currentNode;
+    return null;
+  }
+  function firstLine(el) {
+    const w = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
+    let n;
+    while (n = w.nextNode()) {
+      if (!n.nodeValue.trim()) continue;
+      const r = document.createRange();
+      r.selectNodeContents(n);
+      const a = r.getBoundingClientRect(), b = el.getBoundingClientRect();
+      if (!a.width) continue;
+      return { center: Math.abs(a.left + a.width / 2 - (b.left + b.width / 2)) < 4 && a.left - b.left > 20, bold: parseInt(getComputedStyle(n.parentElement).fontWeight, 10) >= 600 };
+    }
+    return { center: false, bold: false };
+  }
+  function arrowBetween(n, boxes) {
+    if (!boxes.size || n.textContent.trim()) return "";
+    const r = n.getBoundingClientRect();
+    if (!r.width && !r.height) return "";
+    const pic = n.matches("svg,img") ? n : n.querySelector("svg,img");
+    if (!pic || pic.getBoundingClientRect().width > 64 || pic.getBoundingClientRect().height > 64) return "";
+    const near = (dir) => {
+      for (let s = n[dir]; s; s = s[dir]) {
+        if (!s.textContent.trim()) continue;
+        return boxes.has(s) ? s : [...boxes.keys()].find((b2) => s.contains(b2)) || null;
+      }
+      return null;
+    };
+    const a = near("previousElementSibling"), b = near("nextElementSibling");
+    if (!a || !b) return "";
+    const p = a.getBoundingClientRect(), q = b.getBoundingClientRect();
+    return q.top >= p.bottom - 2 ? "↓" : q.left >= p.right - 2 ? "→" : "";
+  }
+  function boxMarkdown(info, parts) {
+    const meta = [info.center && "center", info.row && "row", info.tone].filter(Boolean).join(" ");
+    let title = "";
+    const first = parts[0] || "", strong = /^\*\*((?:(?!\*\*).)+)\*\*$/.exec(first);
+    if ((strong || info.bold) && first.length <= 160 && !/\n|^(?:[>|#$`]|[-*] |\d+[.)] |!\[)/.test(first) && !ARROW.test(first)) {
+      title = strong ? strong[1] : first;
+      parts = parts.slice(1);
+    }
+    const body = parts.join("\n\n");
+    return `[!box${meta ? "|" + meta : ""}]${title ? " " + title : ""}${body ? "\n" + (title ? "" : "\n") + body : ""}`.split("\n").map((l) => l ? "> " + l : ">").join("\n");
+  }
+
   // src/html2md.js
   var BLOCK = new Set("P DIV SECTION ARTICLE MAIN HEADER FOOTER UL OL LI PRE BLOCKQUOTE TABLE H1 H2 H3 H4 H5 H6 HR DL DT DD FIGURE FIGCAPTION DETAILS SUMMARY CODE-BLOCK RESPONSE-ELEMENT TABLE-BLOCK".split(" "));
   var BLOCK_SEL = "p,div,section,article,ul,ol,pre,blockquote,table,h1,h2,h3,h4,h5,h6,hr,dl,figure,details,code-block,table-block,.katex-display,.math-block";
@@ -32,6 +149,7 @@ var __pockenotesSel = (() => {
   function htmlToMarkdown(root) {
     const stats = { mathLost: 0 };
     const doc = root.ownerDocument;
+    const boxes = findBoxes(root);
     const isEl = (n) => n.nodeType === 1;
     const skip = (n) => isEl(n) && !n.closest(".katex") && n.matches(SKIP);
     function texOf(el) {
@@ -71,12 +189,12 @@ var __pockenotesSel = (() => {
       const pad = /^`|`$/.test(t) ? " " : "";
       return f + pad + t + pad + f;
     }
-    function inline(node, ctx = {}) {
+    function inline(node, ctx2 = {}) {
       let out = "";
-      for (const n of node.childNodes) out += inlineOne(n, ctx);
+      for (const n of node.childNodes) out += inlineOne(n, ctx2);
       return out;
     }
-    function inlineOne(n, ctx) {
+    function inlineOne(n, ctx2) {
       if (n.nodeType === 3) return esc(n.nodeValue.replace(/[\u200b\ufeff]/g, "").replace(/\s+/g, " "));
       if (!isEl(n) || skip(n)) return "";
       if (isDisplayMath(n)) return math(n, false);
@@ -87,27 +205,27 @@ var __pockenotesSel = (() => {
       }
       switch (n.tagName) {
         case "BR":
-          return ctx.cell ? "<br>" : "  \n";
+          return ctx2.cell ? "<br>" : "  \n";
         case "STRONG":
         case "B":
-          return ctx.bold ? inline(n, ctx) : wrap("**", inline(n, { ...ctx, bold: true }));
+          return ctx2.bold ? inline(n, ctx2) : wrap("**", inline(n, { ...ctx2, bold: true }));
         case "EM":
         case "I":
-          return ctx.em ? inline(n, ctx) : wrap("*", inline(n, { ...ctx, em: true }));
+          return ctx2.em ? inline(n, ctx2) : wrap("*", inline(n, { ...ctx2, em: true }));
         case "DEL":
         case "S":
-          return wrap("~~", inline(n, ctx));
+          return wrap("~~", inline(n, ctx2));
         case "CODE":
         case "KBD":
         case "SAMP":
           return n.textContent ? codeSpan(n.textContent.replace(/\s+/g, " ")) : "";
         case "SUB":
         case "SUP": {
-          const t = n.tagName.toLowerCase(), c = inline(n, ctx).trim();
+          const t = n.tagName.toLowerCase(), c = inline(n, ctx2).trim();
           return !c ? "" : /^\[.*\]\(.*\)$/.test(c) ? c : `<${t}>${c}</${t}>`;
         }
         case "A": {
-          const h = n.getAttribute("href") || "", t = inline(n, ctx).trim();
+          const h = n.getAttribute("href") || "", t = inline(n, ctx2).trim();
           if (!t) return "";
           if (!h || /^(#|javascript:)/i.test(h)) return t;
           let abs = h;
@@ -125,8 +243,8 @@ var __pockenotesSel = (() => {
         case "INPUT":
           return n.type === "checkbox" ? n.checked || n.hasAttribute("checked") ? "[x] " : "[ ] " : "";
         default: {
-          const s = inline(n, ctx);
-          return BLOCK.has(n.tagName) && s && ctx.cell ? s + "<br>" : s;
+          const s = inline(n, ctx2);
+          return BLOCK.has(n.tagName) && s && ctx2.cell ? s + "<br>" : s;
         }
       }
     }
@@ -212,7 +330,7 @@ var __pockenotesSel = (() => {
       const body = rows.map((r) => line(r.map(cell)));
       return [body[0], line(al), ...body.slice(1)].join("\n");
     }
-    const isBlock = (n) => isEl(n) && !(n.closest(".katex") && !isDisplayMath(n)) && (codeOwner.has(n) || isDisplayMath(n) || BLOCK.has(n.tagName) || !isInlineMath(n) && n.querySelector(BLOCK_SEL) !== null);
+    const isBlock = (n) => isEl(n) && !(n.closest(".katex") && !isDisplayMath(n)) && (boxes.has(n) || codeOwner.has(n) || isDisplayMath(n) || BLOCK.has(n.tagName) || !isInlineMath(n) && n.querySelector(BLOCK_SEL) !== null);
     function blocks(node) {
       const out = [];
       let run = "";
@@ -222,6 +340,12 @@ var __pockenotesSel = (() => {
         run = "";
       };
       for (const n of node.childNodes) {
+        const arrow = isEl(n) && arrowBetween(n, boxes);
+        if (arrow) {
+          flush();
+          out.push(arrow);
+          continue;
+        }
         if (isEl(n) && skip(n)) continue;
         if (isBlock(n)) {
           flush();
@@ -259,6 +383,10 @@ var __pockenotesSel = (() => {
       return items.join(loose ? "\n\n" : "\n");
     }
     function block(el) {
+      if (boxes.has(el)) {
+        const parts = blocks(el);
+        return parts.length ? boxMarkdown(boxes.get(el), parts) : "";
+      }
       if (codeOwner.has(el)) return fence(codeOwner.get(el));
       if (isDisplayMath(el)) return math(el, true);
       const h = /^H([1-6])$/.exec(el.tagName);
@@ -271,7 +399,7 @@ var __pockenotesSel = (() => {
           return "---";
         case "UL":
         case "OL":
-          return list(el);
+          return [...el.children].some((li) => boxes.has(li)) ? blocks(el) : list(el);
         case "TABLE":
           return table(el);
         case "BLOCKQUOTE":

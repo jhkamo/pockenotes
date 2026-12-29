@@ -48,7 +48,7 @@ The saved answer opens in Chrome's side panel. You can keep asking questions whi
 
 ### Keep every AI in one place
 
-Answers from different AIs live in the same folders, each marked with where it came from. Math, code and tables are restored from their source, so they look right and stay editable. Drag notes to move them, and deleted notes wait in the trash.
+Answers from different AIs live in the same folders, each marked with where it came from. Math, code and tables are restored from their source, so they look right and stay editable. Boxes and simple flow diagrams drawn in an answer are kept as boxes too. Drag notes to move them, and deleted notes wait in the trash.
 
 ![The notepad with one folder holding answers from ChatGPT, Claude and Gemini](docs/images/notepad.png)
 

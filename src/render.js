@@ -118,8 +118,25 @@ function taskLists(md) {
   });
 }
 
+// Callouts as in Obsidian and GitHub: "> [!note] Title". "[!box|center row green]" is a box saved from a page.
+function callouts(md) {
+  md.core.ruler.after('block', 'callouts', (state) => {
+    const T = state.tokens;
+    for (let i = 0; i + 2 < T.length; i++) {
+      if (T[i].type !== 'blockquote_open' || T[i + 1].type !== 'paragraph_open') continue;
+      const m = /^\[!([\w-]+)(?:\|([\w -]*))?\][+-]?[ \t]*([^\n]*)(?:\n([\s\S]*))?$/.exec(T[i + 2].content); if (!m) continue;
+      const type = m[1].toLowerCase(), title = m[3].trim() || (type === 'box' ? '' : type[0].toUpperCase() + type.slice(1)), rest = m[4] || '';
+      T[i].tag = 'div'; T[i].attrSet('class', ['callout', type === 'box' ? 'box' : 'note', ...(m[2] || '').split(/\s+/).filter((x) => /^(center|row|green|red|yellow|blue)$/.test(x))].join(' '));
+      for (let j = i + 1, d = 1; j < T.length; j++) { d += T[j].type === 'blockquote_open' ? 1 : T[j].type === 'blockquote_close' ? -1 : 0; if (!d) { T[j].tag = 'div'; break; } }
+      const para = (cls, content) => { const o = new state.Token('paragraph_open', 'p', 1), n = new state.Token('inline', '', 0), c = new state.Token('paragraph_close', 'p', -1); if (cls) o.attrSet('class', cls); o.map = n.map = T[i + 1].map; n.content = content; n.children = []; o.block = c.block = true; n.level = T[i + 2].level; return [o, n, c]; };
+      T.splice(i + 1, 3, ...(title ? para('callout-title', title) : []), ...(rest ? para('', rest) : []));
+    }
+    for (let i = 1; i < T.length; i++) if (T[i].type === 'inline' && T[i - 1].type === 'paragraph_open' && /^[→←↑↓⇒⇓\s]+$/.test(T[i].content)) T[i - 1].attrJoin('class', 'arrow');
+  });
+}
+
 export const md = new MarkdownIt({ html: false, linkify: true, breaks: false, typographer: false })
-  .use(cjk).use(mathPlugin).use(smallHtml).use(taskLists);
+  .use(cjk).use(mathPlugin).use(smallHtml).use(taskLists).use(callouts);
 md.linkify.set({ fuzzyLink: false, fuzzyEmail: false });
 md.validateLink = (u) => !/^(javascript|vbscript|file|data):/i.test(u.trim()) || /^data:image\/(png|jpe?g|gif|webp);/i.test(u.trim());
 md.renderer.rules.link_open = (t, i, o, e, self) => { t[i].attrSet('target', '_blank'); t[i].attrSet('rel', 'noopener noreferrer'); return self.renderToken(t, i, o); };
