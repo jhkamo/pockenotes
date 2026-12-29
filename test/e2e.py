@@ -72,6 +72,37 @@ with sync_playwright() as p:
     if os.environ.get('SHOTS'): a.evaluate("(id)=>{location.hash=id}", d['id']); a.emulate_media(color_scheme='dark'); a.reload(); a.wait_for_selector('.code'); a.wait_for_timeout(200); a.screenshot(path=os.environ['SHOTS'] + '/ascii.png'); a.emulate_media(color_scheme='light')
     a.evaluate("(id)=>{location.hash='';return __pockenotes.db.removeRaw(id)}", d['id'])
 
+    print('-- time of the answer, and sorting')
+    import json as J
+    iso = lambda ms: __import__('datetime').datetime.fromtimestamp(ms / 1000, __import__('datetime').timezone.utc).isoformat()
+    day = 864e5; now = a.evaluate('()=>Date.now()'); T = lambda n: int(now - n * day)
+    def fiber(js): return f"<script>document.querySelectorAll('[data-markdown-text-style]').forEach((e,i)=>{{{js}}})</script>"
+    two = chatgpt([('First question here', '<p>Oldest answer of all</p>'), ('Second question here', '<p>A newer answer</p>')])
+    tree = fiber(f"const map={{a0:{{id:'a0',message:{{id:'a0',author:{{role:'assistant'}},create_time:{T(9) / 1000}}}}},k0:{{message:{{id:'a0',author:{{role:'user'}},create_time:{T(1) / 1000}}}}}}};e['__reactFiber$q']={{memoizedProps:{{}},return:i?{{memoizedProps:{{entry:{{turn:{{items:[{{type:'user-message',messageId:'k1',sentAtMs:{T(2)}}},{{type:'assistant-message',messageId:'a1',sentAtMs:{T(3)}}}]}}}}}}}}:{{memoizedProps:{{}},memoizedState:{{memoizedState:null,next:{{memoizedState:[{{renderedConversation:{{mapping:map}},renderedTurns:[]}}]}}}}}}}}")
+    c.unroute('https://chatgpt.com/**'); c.route('https://chatgpt.com/**', serve(two + tree)); pg.goto('https://chatgpt.com/c/12')
+    def pocket(sel): pg.mouse.move(5, 5); pg.hover(sel); pg.wait_for_timeout(200); pg.click(bar + '.save'); pg.wait_for_timeout(900)
+    pocket('[data-turn-key=k1] [data-markdown-text-style] p'); pocket('[data-turn-key=k0] [data-markdown-text-style] p')
+    by = lambda s: [x for x in docs() if x['md'].startswith(s)][0]
+    ok('ChatGPT answer times, both page forms', abs((by('Oldest')['answered'] or 0) - T(9)) < 5 and by('A newer')['answered'] == T(3), (by('Oldest')['answered'], by('A newer')['answered'], T(9), T(3)))
+    chat = {'chat_messages': [{'sender': 'human', 'created_at': iso(T(1)), 'content': [{'type': 'text', 'text': 'From Claude, with x'}]}, {'sender': 'assistant', 'created_at': iso(T(8)), 'content': [{'type': 'text', 'text': 'Another reply'}]}, {'sender': 'assistant', 'created_at': iso(T(6)), 'content': [{'type': 'thinking', 'thinking': 'x'}, {'type': 'text', 'text': '**From Claude**, with $x^2$ and more'}]}]}
+    c.unroute('https://claude.ai/**'); c.route('https://claude.ai/**', serve(claude([('Hello there Claude', '<p><strong>From Claude</strong>, with <span class=katex><span class=katex-mathml><math><semantics><mi>x</mi><annotation encoding="application/x-tex">x^2</annotation></semantics></math></span></span> and more</p>')])))
+    c.route('https://claude.ai/api/organizations', lambda r: r.fulfill(body=J.dumps([{'uuid': 'o1', 'capabilities': ['chat']}]), content_type='application/json')); c.route('https://claude.ai/api/organizations/o1/**', lambda r: r.fulfill(body=J.dumps(chat), content_type='application/json'))
+    pg.goto('https://claude.ai/chat/11111111-2222-3333-4444-555555555555'); pocket('[data-testid=assistant-message] .standard-markdown strong'); ok('Claude answer time', abs((by('**From')['answered'] or 0) - T(6)) < 1000, by('**From'))
+    c.unroute('https://gemini.google.com/**'); c.route('https://gemini.google.com/**', serve(gemini([('Old one for Gemini', '<p>Was already here</p>')])))
+    pg.goto('https://gemini.google.com/app/2'); pocket('model-response p'); ok('unknown stays unknown', by('Was already')['answered'] is None)
+    pg.evaluate("()=>{const m=document.querySelector('.turn').cloneNode(true);m.querySelector('.markdown-main-panel').innerHTML='<p>Live </p>';document.body.append(m);let i=0;window.h=setInterval(()=>{if(i++>6)clearInterval(window.h);else m.querySelector('.markdown-main-panel p').append('word ')},700)}"); pg.wait_for_timeout(6000); pocket('.turn:last-of-type model-response p'); x = by('Live'); ok('an answer written while watching gets its time', x['answered'] and 0 < x['created'] - x['answered'] < 9000, x)
+    a.bring_to_front(); a.reload(); a.wait_for_selector('.row.doc'); mine = ['Oldest', 'A newer', '**From', 'Was already', 'Live']; ids = {by(m)['id']: m for m in mine}
+    order = lambda: [ids[i] for i in a.evaluate("()=>[...document.querySelectorAll('.row.doc')].map(r=>r.dataset.id)") if i in ids]
+    ok('sorted by time added', order() == ['Live', 'Was already', '**From', 'Oldest', 'A newer'] and a.inner_text('#dir') == 'Newest first', order())
+    a.select_option('#sort', 'answered'); ok('sorted by time answered', order() == ['Live', 'Was already', 'A newer', '**From', 'Oldest'] or order() == ['Was already', 'Live', 'A newer', '**From', 'Oldest'], order())
+    a.click('#dir'); ok('oldest first', order()[:3] == ['Oldest', '**From', 'A newer'] and a.inner_text('#dir') == 'Oldest first', order())
+    row = lambda m: a.inner_text(f'.row[data-id="{by(m)["id"]}"] .sub'); ok('rows show the time in use', 'Added' in row('Was already') and 'Added' not in row('Oldest') and row('Oldest').startswith('ChatGPT · '), (row('Was already'), row('Oldest')))
+    if os.environ.get('SHOTS'): a.click(f'.row[data-id="{by("Oldest")["id"]}"] .name'); a.wait_for_timeout(300); a.screenshot(path=os.environ['SHOTS'] + '/sort.png')
+    a.reload(); a.wait_for_selector('.row.doc'); ok('the choice is remembered', order()[0] == 'Oldest'); a.click(f'.row[data-id="{by("Oldest")["id"]}"] .name'); a.wait_for_timeout(200); ok('both times in the note', re.search(r'Answered .+Added ', a.inner_text('.info').replace('\n', ' ')), a.inner_text('.info'))
+    a.evaluate("(id)=>__pockenotes.db.patch(id,{answered:null})", by('A newer')['id']); pg.goto('https://chatgpt.com/c/12'); pocket('[data-turn-key=k1] [data-markdown-text-style] p'); ok('saving again fills in a missing time', by('A newer')['answered'] == T(3))
+    ser = a.evaluate("async(id)=>{const r=await (await navigator.storage.getDirectory()).getDirectoryHandle('t',{create:true});await __pockenotes.useRoot(r);const o=[];const go=async d=>{for await(const h of d.values())h.kind==='file'?o.push(await (await h.getFile()).text()):await go(h)};await go(r);return o.find(x=>x.includes(id))}", by('Oldest')['id']); a.wait_for_timeout(1500); a.click('#disk'); a.click('#menu >> text=Disconnect'); a.wait_for_timeout(500); ok('both times in the file', re.search(r'\nanswered: \d{4}-\d\d-\d\dT\d\d:\d\d\nsaved: ', ser), ser)
+    a.evaluate("async(ids)=>{for(const i of ids)await __pockenotes.db.removeRaw(i);localStorage.removeItem('sort');localStorage.removeItem('sort-back')}", list(ids)); a.reload(); a.wait_for_timeout(300)
+
     print('-- sources and pictures')
     from urllib.parse import quote
     SVG = '<svg fill="currentColor" style="color:rgb(237, 237, 237)" viewBox="0 0 340 150" width="100%" xmlns="http://www.w3.org/2000/svg" onload="alert(1)"><script>alert(1)</script><rect x="275" y="18" width="12" height="114" rx="2" fill="#94a3b8"/><circle cx="75" cy="75" r="14" fill="#111a22" stroke="#5b7fb8" stroke-width="2"/><path d="M95 55 Q105 40 115 55 T135 55 T155 55 T175 55 T195 55 H265" stroke="#64748b" stroke-width="2" fill="none"/><path d="M265 92 Q255 77 245 92 T225 92 T205 92 T185 92 T165 92 H97" stroke="#cf7f2b" stroke-width="2" fill="none"/><text x="160" y="34" font-size="11" text-anchor="middle">Emission</text><text x="180" y="116" font-size="11" text-anchor="middle" fill="#cf7f2b">Delayed feedback</text><text x="75" y="112" font-size="11" text-anchor="middle">Atom</text></svg>'
@@ -154,6 +185,8 @@ with sync_playwright() as p:
     before = files(); sync(); ok('and stay put', files() == before)
     a.evaluate("async()=>{const {db}=__pockenotes;for(const i of await db.assetIds())await db.removeAsset(i);for(const n of await db.all())if(n.title==='With picture')await db.removeRaw(n.id)}"); sync(); x = D('With picture'); ok('a folder brings its pictures back', x and 'pocket:' in x[0]['md'] and len(a.evaluate('()=>__pockenotes.db.assetIds()')) >= 1, x)
     n = len([x for x in docs() if not x.get('trashed')]); a.evaluate("async()=>{const r=await H.root();await r.removeEntry('Pockenotes',{recursive:true});await r.getDirectoryHandle('Pockenotes',{create:true})}"); sync(); ok('an emptied folder never wipes notes', len([x for x in docs() if not x.get('trashed')]) == n and len(files()) >= n)
+    n = sorted(x['title'] for x in docs() if not x.get('trashed')); f = files(); a.click('#disk'); a.click('#menu >> text=Disconnect'); a.wait_for_timeout(500); a.evaluate("async()=>{const r=await navigator.storage.getDirectory();await __pockenotes.useRoot(await r.getDirectoryHandle('vault'))}"); sync()
+    ok('connecting the same folder again makes no doubles', sorted(x['title'] for x in docs() if not x.get('trashed')) == n and set(files()) == set(f), (n, sorted(x['title'] for x in docs()), set(files()) ^ set(f)))
     a.reload(); a.wait_for_timeout(800); ok('folder is remembered', 'Folder: Pockenotes' in a.inner_text('#disk'), a.inner_text('#disk'))
 
     print('-- clipboard, selection, safety')

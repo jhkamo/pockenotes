@@ -2,11 +2,12 @@
 // Nothing is inserted into the site's own layout; the button is only drawn on top.
 import { htmlToMarkdown } from './html2md.js';
 import { t, initLang } from './i18n.js';
+import { answeredAt, watchAnswers } from './when.js';
 import { siteFor, unitFrom, bodiesOf, questionFor, idOf } from './sites.js';
 
 const site = siteFor(location.hostname);
 if (site && !window.__pockenotes) {
-  window.__pockenotes = true;
+  window.__pockenotes = true; watchAnswers(site);
   const host = document.createElement('pockenotes-button');
   host.style.cssText = 'all:initial;position:fixed;z-index:2147483000;top:0;left:0;width:0;height:0';
   const root = host.attachShadow({ mode: 'open' });
@@ -80,13 +81,14 @@ if (site && !window.__pockenotes) {
     menu.classList.remove('on');
     if (!alive()) return say(t('reloadPage'));
     const u = unit; if (!u) return;
+    if (openPanel) chrome.runtime.sendMessage({ type: 'open-panel' }).catch(() => {});
     const streaming = u.matches('[data-is-streaming="true"]') || u.querySelector('[data-is-streaming="true"]');
     let md = '', lost = 0, hidden = 0;
     try { for (const b of bodiesOf(site, u)) { const r = htmlToMarkdown(b); if (r.md) md += (md ? '\n\n' : '') + r.md; lost += r.mathLost; hidden += r.sourcesLost; } }
     catch (e) { console.error('[pockénotes]', e); return say(t('readFail'), 5000); }
     if (!md) return say(t('nothing'));
-    md = await keepPictures(md);
-    const msg = { type: 'save', openPanel, data: { md, question: questionFor(site, u), source: site.name, url: location.href, mid: idOf(u) } };
+    const when = answeredAt(site, u, md); md = await keepPictures(md);
+    const msg = { type: 'save', data: { answered: await when, md, question: questionFor(site, u), source: site.name, url: location.href, mid: idOf(u) } };
     if (folder !== undefined) msg.folder = folder;
     let r; try { r = await chrome.runtime.sendMessage(msg); } catch (e) { r = { ok: false, error: e.message }; }
     if (!r || !r.ok) return say(t('saveFail', { e: (r && r.error) || '?' }), 5000);

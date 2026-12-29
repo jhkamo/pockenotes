@@ -99,6 +99,8 @@ with sync_playwright() as p:
     # 2. the notepad itself
     c, eid = start(headless=True, viewport={'width': 1200, 'height': 780}, device_scale_factor=2, args=args)
     a = c.new_page(); a.goto(f'chrome-extension://{eid}/app.html?wide'); a.wait_for_selector('.row')
+    a.evaluate('''async()=>{const {db}=__pockenotes,now=Date.now(),H=36e5; const when={'How does finesse':[3,2.9],'How long does':[27,26],'Why use a longer':[74,26.2],'A slow 3-day':[200,120],'When do I need':[300,299]}; // sample times
+      for(const n of await db.all())for(const [k,[x,y]] of Object.entries(when))if(n.title.startsWith(k))await db.patch(n.id,{answered:now-x*H,created:now-y*H})}'''); a.reload(); a.wait_for_selector('.row')
     a.evaluate("()=>document.querySelectorAll('.row.folder .name').forEach(b=>b.getAttribute('aria-expanded')!=='true'&&b.click())"); a.wait_for_timeout(200)
     a.evaluate("()=>document.querySelectorAll('.row.folder').forEach(()=>{const b=[...document.querySelectorAll('.row.folder .name')].find(b=>b.getAttribute('aria-expanded')!=='true');b&&b.click()})")
     shot = lambda n, **k: (a.wait_for_timeout(350), a.screenshot(path=str(OUT / n), **k))
@@ -106,6 +108,7 @@ with sync_playwright() as p:
     b = a.locator('.blk').last; b.hover(); b.locator('.pen').click(); a.keyboard.press('Enter'); a.keyboard.type('- The loss per round trip is mk')
     for k in ['Tab', 'frac', 'Tab', '2\\pi', 'Tab', '\\mathcal{F}', 'Tab', 'Tab', '.']: a.keyboard.press(k) if k == 'Tab' else a.keyboard.type(k)
     a.evaluate("()=>document.querySelector('#page').scrollTop=9999"); shot('edit.png', clip={'x': 272, 'y': 230, 'width': 928, 'height': 550}); a.keyboard.press('Escape'); a.wait_for_timeout(300)
+    a.select_option('#sort', 'answered'); shot('sort.png', clip={'x': 0, 'y': 0, 'width': 760, 'height': 430}); a.select_option('#sort', 'created')
     a.fill('#q', 'linewidth'); a.wait_for_timeout(200); a.locator('.hit').first.click(); shot('search.png', clip={'x': 0, 'y': 0, 'width': 1200, 'height': 520}); a.fill('#q', '')
     a.evaluate("async()=>{const r=await navigator.storage.getDirectory(); await __pockenotes.useRoot(await r.getDirectoryHandle('My notes',{create:true}))}"); a.wait_for_timeout(4000); a.click('.row.doc >> text=photon stay')
     a.add_style_tag(content='#settings{border-radius:0!important}')
@@ -114,5 +117,5 @@ with sync_playwright() as p:
     a.evaluate("()=>chrome.storage.local.set({lang:'en'})"); a.click('#close-settings'); a.mouse.move(900, 740); a.wait_for_timeout(1200); a.emulate_media(color_scheme='dark'); shot('dark.png'); c.close()
 convert('/tmp/root.png', '-crop', '2880x1624+0+168', '+repage', '-resize', '1800x', OUT / 'side-by-side.png')  # without the address bar
 subprocess.run(['montage', *[f'/tmp/lang-{l}.png' for l in ['en', 'ko', 'ja', 'zh']], '-tile', '2x2', '-geometry', '+24+24', '-gravity', 'north', '-background', '#e9eeec', str(OUT / 'languages.png')], check=True)
-for n in ['notepad', 'edit', 'search', 'dark', 'save-button']: convert(OUT / f'{n}.png', '-resize', '1800x>', OUT / f'{n}.png')
+for n in ['notepad', 'edit', 'search', 'dark', 'save-button', 'sort']: convert(OUT / f'{n}.png', '-resize', '1800x>', OUT / f'{n}.png')
 shutil.rmtree(prof, ignore_errors=True)

@@ -7,13 +7,16 @@ import { t as tr } from './i18n.js';
 const DIR = '_files'; // pictures
 export const safeName = (t) => (t === DIR ? 'files' : t.replace(/[\\/:*?"<>|#^[\]\u0000-\u001f]/g, ' ').replace(/\s+/g, ' ').replace(/^\.+/, '').trim().slice(0, 80).replace(/[. ]+$/, '') || tr('untitled')).normalize('NFC');
 
+// local time at the place where the note was made, so that travelling does not rewrite every file
+const stamp = (ms, tz) => new Date(ms + tz * 6e4).toISOString().slice(0, 16);
 export function serialize(doc, depth = 0) {
   const m = doc.meta || {}; const L = [];
   if (m.source) {
     L.push(`source: ${m.source}`);
     if (m.url) L.push(`url: ${m.url}`);
     if (m.question) L.push(`question: ${JSON.stringify(m.question)}`);
-    L.push(`saved: ${new Date(doc.created - new Date(doc.created).getTimezoneOffset() * 6e4).toISOString().slice(0, 16)}`, `pockenotes_id: ${doc.id}`);
+    const tz = doc.tz ?? db.zone(); if (doc.answered) L.push(`answered: ${stamp(doc.answered, tz)}`);
+    L.push(`saved: ${stamp(doc.created, tz)}`, `pockenotes_id: ${doc.id}`);
   }
   if (m.extra) L.push(m.extra);
   return (L.length ? `---\n${L.join('\n')}\n---\n\n` : '') + doc.md.replace(/\s+$/, '').replace(REF, (_, id) => '../'.repeat(depth) + `${DIR}/${id}`) + '\n';
@@ -22,15 +25,15 @@ export function parse(text) {
   text = text.replace(/^\ufeff/, '').replace(/\r\n/g, '\n').replace(/\]\((?:\.\.\/)*_files\/([a-z0-9]+\.(?:svg|png|jpg|gif|webp))/g, '](pocket:$1');
   const m = /^---\n([\s\S]*?)\n---(?:\n+|$)/.exec(text);
   if (!m) return { md: text.replace(/\s+$/, ''), meta: {}, id: null };
-  const meta = {}, extra = []; let id = null, created = null;
+  const meta = {}, extra = []; let id = null, created = null, answered = null;
   for (const l of m[1].split('\n')) {
-    const k = /^(source|url|question|saved|pockenotes_id|dapji_id):\s*(.*)$/.exec(l);
+    const k = /^(source|url|question|answered|saved|pockenotes_id|dapji_id):\s*(.*)$/.exec(l);
     if (!k) { extra.push(l); continue; }
-    if (k[1].endsWith('_id')) id = k[2]; else if (k[1] === 'saved') created = Date.parse(k[2]) || null;
+    if (k[1].endsWith('_id')) id = k[2]; else if (k[1] === 'saved') created = Date.parse(k[2]) || null; else if (k[1] === 'answered') answered = Date.parse(k[2]) || null;
     else { let v = k[2]; if (v[0] === '"') { try { v = JSON.parse(v); } catch {} } meta[k[1]] = v; }
   }
   if (extra.length) meta.extra = extra.join('\n');
-  return { md: text.slice(m[0].length).replace(/\s+$/, ''), meta, id, created };
+  return { md: text.slice(m[0].length).replace(/\s+$/, ''), meta, id, created, answered };
 }
 
 async function scan(dir, prefix = '', out = { files: new Map(), dirs: new Set() }) {
@@ -106,6 +109,18 @@ async function syncNow(root) {
         await db.patch(d.id, { trashed: Date.now(), disk: null }); res.trashed++; continue;
       } else disk = null; // deleted outside but edited here: write it again
     }
+    if (!disk) { // the same folder connected again: recognise our own files instead of making doubles
+      const at = [...partsOf(d.parent), safeName(d.title)].join('/').toLowerCase();
+      const hit = [...loose].find(([p, r]) => (r.id ? r.id === d.id : r.md === d.md && p.toLowerCase().replace(/( \d+)?\.md$/, '') === at));
+      if (hit) {
+        const [p, r] = hit; loose.delete(p); claimed.add(p);
+        if (r.md !== d.md) { // changed on one side or both while it was disconnected: keep both
+          const copy = { id: db.newId(), type: 'doc', parent: d.parent, title: `${d.title} (${tr('diskCopy')})`, md: r.md, meta: { ...r.meta }, tz: db.zone(), created: Date.now(), updated: Date.now() };
+          await db.putRaw(copy); docs.push(copy); by.set(copy.id, copy); res.conflicts++;
+        }
+        disk = { path: p, mtime: r.mtime, hash: r.hash };
+      }
+    }
     // bring in edits made outside
     if (disk) {
       const { text, mtime } = await read(files.get(disk.path));
@@ -142,7 +157,7 @@ async function syncNow(root) {
   for (const [p, r] of loose) {
     const i = p.lastIndexOf('/'); const parent = await ensureFolder(i < 0 ? '' : p.slice(0, i));
     const id = r.id && !by.has(r.id) ? r.id : db.newId();
-    const doc = { id, type: 'doc', parent, title: p.slice(i + 1).replace(/\.md$/i, ''), md: r.md, meta: r.meta, created: r.created || r.mtime, updated: r.mtime, disk: { path: p, mtime: r.mtime, hash: r.hash } };
+    const doc = { id, type: 'doc', parent, title: p.slice(i + 1).replace(/\.md$/i, ''), md: r.md, meta: r.meta, tz: db.zone(), answered: r.answered || null, created: r.created || r.mtime, updated: r.mtime, disk: { path: p, mtime: r.mtime, hash: r.hash } };
     await db.putRaw(doc); by.set(id, doc); res.read++;
   }
   for (const [p, id] of folderAt) if (p && !dirs.has(p) && alive(id)) await dirFor(root, p.split('/'));

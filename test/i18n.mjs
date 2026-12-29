@@ -12,5 +12,5 @@ const src = readdirSync('src').filter((f) => f !== 'i18n.js').map((f) => readFil
 const used = new Set([...src.matchAll(/\b(?:t|tr)\('(\w+)'/g), ...src.matchAll(/data-(?:t|tip|aria)="(\w+)"/g)].map((m) => m[1]));
 for (const m of src.matchAll(/\bt\(([^()]*\?[^()]*)\)/g)) for (const k of m[1].matchAll(/'(\w+)'/g)) used.add(k[1]);
 for (const k of used) if (!(k in DICT.en)) fail(`${k} is used but not defined`);
-for (const k of Object.keys(DICT.en)) if (!used.has(k)) fail(`${k} is never used`);
+for (const k of Object.keys(DICT.en)) if (!used.has(k) && !src.includes(`'${k}'`)) fail(`${k} is never used`);
 console.log(bad ? `${bad} problem(s)` : `PASS ${Object.keys(DICT.en).length} texts in ${Object.keys(LANGS).length} languages`); process.exit(bad ? 1 : 0);

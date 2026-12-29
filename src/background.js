@@ -16,9 +16,9 @@ chrome.runtime.onInstalled.addListener(async () => {
 const pref = async () => (await chrome.storage.local.get({ folder: null, openPanel: true }));
 
 chrome.runtime.onMessage.addListener((m, sender, reply) => {
+  // A side panel can only be opened right after a click, so this comes first and the answer follows.
+  if (m.type === 'open-panel') { if (sender.tab && chrome.sidePanel) chrome.sidePanel.open({ windowId: sender.tab.windowId }).catch(() => {}); return; }
   if (m.type === 'save') {
-    // A side panel can only be opened right after a click, so open it before saving.
-    if (m.openPanel && sender.tab && chrome.sidePanel) chrome.sidePanel.open({ windowId: sender.tab.windowId }).catch(() => {});
     (async () => {
       const folder = m.folder !== undefined ? m.folder : (await pref()).folder;
       if (m.folder !== undefined) await chrome.storage.local.set({ folder: m.folder });

@@ -55,6 +55,20 @@ async function change(id, fields, touch = true) {
 // ---------- note list ----------
 function reveal(id) { for (let n = node(node(id)?.parent), i = 0; n && i < 50; n = node(n.parent), i++) openFolders.add(n.id); saveOpen(); }
 const saveOpen = () => localStorage.setItem('open', JSON.stringify([...openFolders]));
+// Sorting: by when a note was added, when the answer was given, or by title. Folders stay on top, by name.
+let sort = localStorage.getItem('sort') || 'created', back = localStorage.getItem('sort-back') === '1';
+const timeOf = (n) => (sort === 'answered' ? n.answered || n.created : n.created);
+const byChoice = (a, b) => (sort === 'title' ? a.title.localeCompare(b.title, locale(), { numeric: true }) : timeOf(b) - timeOf(a) || b.created - a.created) * (back ? -1 : 1);
+const clock = (ms) => { // short: the hour for today, the day for this year
+  const d = new Date(ms), now = new Date(), o = d.getFullYear() === now.getFullYear() ? {} : { year: 'numeric' };
+  return d.toDateString() === now.toDateString() ? d.toLocaleTimeString(locale(), { hour: 'numeric', minute: '2-digit' }) : d.toLocaleString(locale(), { ...o, month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
+};
+const full = (ms) => new Date(ms).toLocaleString(locale(), { dateStyle: 'medium', timeStyle: 'short' });
+const times = (n) => [n.answered && t('answeredAt', { t: full(n.answered) }), t('addedAt', { t: full(n.created) })].filter(Boolean);
+function drawSort() { $('#sort').value = sort; $('#dir').textContent = t(sort === 'title' ? (back ? 'dirZa' : 'dirAz') : (back ? 'dirOld' : 'dirNew')); }
+$('#sort').onchange = (e) => { sort = e.target.value; back = false; localStorage.setItem('sort', sort); localStorage.setItem('sort-back', '0'); drawSort(); drawTree(); };
+$('#dir').onclick = () => { back = !back; localStorage.setItem('sort-back', back ? '1' : '0'); drawSort(); drawTree(); };
+
 function drawTree() {
   if (renaming && tree.querySelector('input')) return;
   const q = $('#q').value.trim(); if (q) return drawSearch(q);
@@ -62,7 +76,7 @@ function drawTree() {
   const draw = (parent, depth) => {
     const list = kids(parent);
     const folders = list.filter((n) => n.type === 'folder').sort((a, b) => a.title.localeCompare(b.title, locale(), { numeric: true }));
-    const docs = list.filter((n) => n.type === 'doc').sort((a, b) => b.created - a.created);
+    const docs = list.filter((n) => n.type === 'doc').sort(byChoice);
     for (const f of folders) { frag.append(row(f, depth)); if (openFolders.has(f.id)) draw(f.id, depth + 1); }
     for (const d of docs) frag.append(row(d, depth));
   };
@@ -94,7 +108,10 @@ function row(n, depth) {
   const name = el('button', { className: 'name', type: 'button', title: n.title }, el('span', { className: 'tw', textContent: folder ? (openFolders.has(n.id) ? '▼' : '▶') : '' }), el('span', { className: 't', textContent: n.title }));
   if (folder) name.setAttribute('aria-expanded', openFolders.has(n.id));
   if (folder && saveFolder === n.id) name.append(el('span', { className: 'here', textContent: t('here') }));
-  if (!folder && n.meta?.source) name.append(el('span', { className: 'src', textContent: srcName(n.meta.source) }));
+  if (!folder) { // second line: where it came from, and the time the list is sorted by
+    const when = sort === 'answered' && !n.answered && n.meta?.source ? t('addedAt', { t: clock(n.created) }) : clock(timeOf(n));
+    name.append(el('span', { className: 'sub', textContent: [n.meta?.source && srcName(n.meta.source), when].filter(Boolean).join(' · ') })); name.title = [n.title, ...times(n)].join('\n');
+  }
   name.onclick = () => { if (folder) { openFolders.has(n.id) ? openFolders.delete(n.id) : openFolders.add(n.id); saveOpen(); drawTree(); } else show(n.id); };
   name.onkeydown = (e) => { if (e.key === 'F2') { renaming = n.id; drawTree(); } if (e.key === 'Delete' || (e.key === 'Backspace' && e.metaKey)) trash(n); };
   const dots = el('button', { className: 'dots', type: 'button', textContent: '⋯', ariaLabel: t('menuFor', { t: n.title }), onclick: () => rowMenu(dots, n) });
@@ -158,7 +175,7 @@ function drawSearch(q) {
   const hits = nodes.filter((n) => n.type === 'doc' && !n.trashed).map((n) => {
     const title = n.title.toLowerCase(), all = (n.title + '\n' + (n.meta?.question || '') + '\n' + n.md).toLowerCase();
     return terms.every((w) => all.includes(w)) ? { n, score: terms.filter((w) => title.includes(w)).length } : null;
-  }).filter(Boolean).sort((a, b) => b.score - a.score || b.n.updated - a.n.updated).slice(0, 100);
+  }).filter(Boolean).sort((a, b) => b.score - a.score || byChoice(a.n, b.n)).slice(0, 100);
   tree.replaceChildren(...(hits.length ? hits.map(({ n }) => {
     const body = n.md.replace(/!\[([^\]]*)\]\([^)]*\)/g, '$1').replace(/\]\([^)]*\)/g, ']').replace(/\[!box[^\]]*\]|^[> ]+/gm, ' ').replace(/\s+/g, ' '), i = Math.max(0, Math.min(...terms.map((w) => { const k = body.toLowerCase().indexOf(w); return k < 0 ? 1e9 : k; })));
     const s = i === 1e9 ? 0 : Math.max(0, i - 24); const b = el('button', { className: 'hit' + (cur?.id === n.id ? ' sel' : ''), type: 'button', onclick: () => show(n.id, terms) });
@@ -194,7 +211,7 @@ function draw() {
   d.append(title);
   const m = cur.meta || {}; const info = el('p', { className: 'info' });
   if (m.source) info.append(el('span', { textContent: srcName(m.source) }));
-  info.append(el('span', { textContent: new Date(cur.created).toLocaleString(locale(), { dateStyle: 'medium', timeStyle: 'short' }) }));
+  for (const x of times(cur)) info.append(el('span', { textContent: x }));
   if (/^https:/.test(m.url || '')) info.append(el('a', { href: m.url, target: '_blank', rel: 'noopener', textContent: t('openChat') }));
   d.append(info);
   if (m.question) {
@@ -302,7 +319,7 @@ function label() { // fill in every element marked with data-t (text), data-tip 
   for (const n of document.querySelectorAll('[data-t]')) n.textContent = t(n.dataset.t);
   for (const n of document.querySelectorAll('[data-tip]')) n.title = t(n.dataset.tip);
   for (const n of document.querySelectorAll('[data-aria]')) n.ariaLabel = t(n.dataset.aria);
-  $('#q').placeholder = t('search'); $('#lang').value = getLang(); drawShortcut();
+  $('#q').placeholder = t('search'); $('#lang').value = getLang(); drawSort(); drawShortcut();
 }
 async function relabel() { await commit(); label(); drawTree(); if (diskState === 'ok') { drawDisk(); runSync(); } else drawDisk(diskMsg); draw(); }
 async function drawShortcut() {

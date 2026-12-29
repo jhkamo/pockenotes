@@ -52,6 +52,14 @@ Answers from different AIs live in the same folders, each marked with where it c
 
 ![The notepad with one folder holding answers from ChatGPT, Claude and Gemini](docs/images/notepad.png)
 
+### Know when, and sort by it
+
+Every note remembers two times: when you **got the answer** and when you **added it** to your notes. Sort the list by either one, or by title, in both directions.
+
+![The list sorted by the time each answer was given](docs/images/sort.png)
+
+ChatGPT and Claude know the exact time of every answer. Other sites do not tell, so there the time is kept only for answers written while the page is open; otherwise the note shows just the time it was added.
+
 ### Search titles, questions and text
 
 Search looks through every note at once and takes you to the first match. `⌘/Ctrl + K` jumps to the search box.
@@ -113,7 +121,7 @@ These sites change often. If the button stops appearing, the rules to fix are in
 
 ## Privacy
 
-There is no server, no account and no tracking. Notes are stored in your browser and, if you connect one, in your folder. The only thing loaded from the web is a picture that could not be copied into the note, from its original address. The extension runs only on the sites listed above, or on a page where you use the right-click menu.
+There is no server, no account and no tracking. Notes are stored in your browser and, if you connect one, in your folder. The only thing loaded from the web is a picture that could not be copied into the note, from its original address. To learn when a Claude answer was given, the extension asks claude.ai for the conversation you are in, just as the page itself does. The extension runs only on the sites listed above, or on a page where you use the right-click menu.
 
 ## Development
 
@@ -127,7 +135,7 @@ There is no framework: plain JavaScript in `src/`, bundled with esbuild. To add 
 
 ## Credits
 
-Built with [markdown-it](https://github.com/markdown-it/markdown-it), [markdown-it-cjk-friendly](https://github.com/tats-u/markdown-cjk-friendly), [KaTeX](https://katex.org) and [highlight.js](https://highlightjs.org). The site rules were informed by the page-structure notes in [obsidian-AI-exporter](https://github.com/sho7650/obsidian-AI-exporter), and the reading of source chips by [chat-on-steroids](https://github.com/totec448-spec/chat-on-steroids).
+Built with [markdown-it](https://github.com/markdown-it/markdown-it), [markdown-it-cjk-friendly](https://github.com/tats-u/markdown-cjk-friendly), [KaTeX](https://katex.org) and [highlight.js](https://highlightjs.org). The site rules were informed by the page-structure notes in [obsidian-AI-exporter](https://github.com/sho7650/obsidian-AI-exporter), and the reading of source chips by [chat-on-steroids](https://github.com/totec448-spec/chat-on-steroids). Finding the time of an answer was informed by [chatgpt-timestamp-extension](https://github.com/Hangzhi/chatgpt-timestamp-extension) and [ChatStamp](https://github.com/vikask-iitg/chatstamp-timestamps-for-ai-chats-chrome-extension).
 
 ChatGPT, Claude, Gemini and the other names belong to their owners. pockénotes is an independent project and is not affiliated with any of them.
 
