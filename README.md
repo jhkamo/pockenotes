@@ -14,6 +14,8 @@ What I wanted to keep was rarely the whole thread. It was one answer. So I made 
 
 The name is *pocket* + *notes*: something small you keep in your pocket and jot things into while you talk to an AI.
 
+The idea and direction are mine, and I built it with [Claude](https://claude.ai), which wrote the code.
+
 ## How to install
 
 It takes about a minute, and you don't need to build anything. You need Chrome 116 or later on a computer. Safari and Firefox are not supported.
