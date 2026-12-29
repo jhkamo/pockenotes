@@ -14,6 +14,22 @@ What I wanted to keep was rarely the whole thread. It was one answer. So I made 
 
 The name is *pocket* + *notes*: something small you keep in your pocket and jot things into while you talk to an AI.
 
+## How to install
+
+It takes about a minute, and you don't need to build anything. You need Chrome 116 or later on a computer. Safari and Firefox are not supported.
+
+1. **Download.** On this page, press the green **Code** button, then **Download ZIP**, and unzip it.
+2. **Put it somewhere permanent**, such as your Documents folder. Chrome reads the extension from there, so it stops working if the folder is deleted.
+3. **Open the extensions page.** Type `chrome://extensions` in Chrome's address bar and turn on **Developer mode** at the top right.
+4. **Load it.** Press **Load unpacked** and choose the `extension` folder inside the unzipped folder.
+5. **Reload your AI tabs.** Hover over any answer, and **Pocket it** appears.
+
+To keep the notepad one click away, press the puzzle icon in Chrome's toolbar and pin pockénotes.
+
+**Before you save much, connect a folder.** Press *Connect a folder on this computer* at the bottom left of the notepad. Your notes are then also kept as files, which stay even if you remove the extension.
+
+**To update,** download the ZIP again, replace the `extension` folder, and press the reload icon on the pockénotes card in `chrome://extensions`. Your notes stay.
+
 ## What it does
 
 ### Pocket a single answer
@@ -81,17 +97,6 @@ It follows your system setting.
 ![The notepad in dark mode](docs/images/dark.png)
 
 <sub>The conversations in these screenshots are samples written for this page, shown on a plain demo page.</sub>
-
-## Install
-
-1. Download this repository (**Code → Download ZIP**) and unzip it.
-2. Open `chrome://extensions` and turn on **Developer mode**.
-3. Press **Load unpacked** and choose the `extension` folder.
-4. Reload any AI tabs that were already open.
-
-To update, replace the `extension` folder and press the reload icon on the same page. Your notes stay.
-
-It needs Chrome 116 or later. Safari and Firefox are not supported.
 
 ## Supported sites
 
