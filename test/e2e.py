@@ -60,6 +60,18 @@ with sync_playwright() as p:
     if os.environ.get('SHOTS'): a.emulate_media(color_scheme='dark'); a.wait_for_timeout(200); a.screenshot(path=os.environ['SHOTS'] + '/box-note.png'); a.emulate_media(color_scheme='light')
     a.evaluate("(id)=>__pockenotes.db.removeRaw(id)", d['id']); a.evaluate("()=>{location.hash=''}"); c.unroute('https://chatgpt.com/**'); c.route('https://chatgpt.com/**', serve(chatgpt([('What is non-Markovian decay?', html), ('The second question', '<p>Short answer <strong>two</strong></p>')])))
 
+    print('-- code blocks without <pre>')
+    ART = 'Memory strength\n\n N = 5            N = 20\n\n    ┌───┐             ┌┐\n   /     \\           /  \\\n  /       \\         /    \\\n──────────────   ──────────────\n             Measurement configuration'
+    lines = ''.join(f'<span class=ln>{l}</span>' for l in ART.split('\n'))
+    card = lambda head, code: f'<div class=card><div class=hd><svg width=16 height=16><path d="M0 0L9 9"/></svg><span>{head}</span><button>Copy</button></div><div class=sc>{code}</div></div>'
+    figure = ('<style>body{background:#000;color:#eee}.card{border:1px solid #333;background:#1c1c1c;border-radius:24px;padding:16px}.hd{display:flex}code{font-family:monospace;white-space:pre-wrap}.sc{overflow:auto}.w{white-space:pre}.ln{display:block;min-height:1em}</style>'
+      f'<p>A</p>{card("Plain text", f"<code class=w>{ART}</code>")}<p>B with <code>in  line</code> code</p>{card("Plain text", f"<div><code class=w>{lines}</code></div>")}<p>C</p>{card("Python", "<code class=w style=display:block>x = 1</code>")}<p>D</p>')
+    c.unroute('https://chatgpt.com/**'); c.route('https://chatgpt.com/**', serve(chatgpt([('Ascii art', figure)]))); pg.goto('https://chatgpt.com/c/11'); pg.hover('[data-markdown-text-style] p >> nth=0'); pg.wait_for_timeout(200); pg.click(bar + '.save'); pg.wait_for_timeout(500)
+    d = [x for x in docs() if x['meta']['question'] == 'Ascii art'][0]; F = '```text\n' + ART + '\n```'
+    ok('spaces and line breaks survive', d['md'] == f'A\n\n{F}\n\nB with `in line` code\n\n{F}\n\nC\n\n```python\nx = 1\n```\n\nD', d['md'])
+    if os.environ.get('SHOTS'): a.evaluate("(id)=>{location.hash=id}", d['id']); a.emulate_media(color_scheme='dark'); a.reload(); a.wait_for_selector('.code'); a.wait_for_timeout(200); a.screenshot(path=os.environ['SHOTS'] + '/ascii.png'); a.emulate_media(color_scheme='light')
+    a.evaluate("(id)=>{location.hash='';return __pockenotes.db.removeRaw(id)}", d['id'])
+
     print('-- sources and pictures')
     from urllib.parse import quote
     SVG = '<svg fill="currentColor" style="color:rgb(237, 237, 237)" viewBox="0 0 340 150" width="100%" xmlns="http://www.w3.org/2000/svg" onload="alert(1)"><script>alert(1)</script><rect x="275" y="18" width="12" height="114" rx="2" fill="#94a3b8"/><circle cx="75" cy="75" r="14" fill="#111a22" stroke="#5b7fb8" stroke-width="2"/><path d="M95 55 Q105 40 115 55 T135 55 T155 55 T175 55 T195 55 H265" stroke="#64748b" stroke-width="2" fill="none"/><path d="M265 92 Q255 77 245 92 T225 92 T205 92 T185 92 T165 92 H97" stroke="#cf7f2b" stroke-width="2" fill="none"/><text x="160" y="34" font-size="11" text-anchor="middle">Emission</text><text x="180" y="116" font-size="11" text-anchor="middle" fill="#cf7f2b">Delayed feedback</text><text x="75" y="112" font-size="11" text-anchor="middle">Atom</text></svg>'

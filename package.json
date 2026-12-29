@@ -1,6 +1,6 @@
 {
   "name": "pockenotes",
-  "version": "1.2.0",
+  "version": "1.2.1",
   "private": true,
   "description": "A light notepad for single AI answers, whichever AI they came from.",
   "license": "MIT",

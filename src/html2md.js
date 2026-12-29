@@ -147,7 +147,7 @@ export function htmlToMarkdown(root) {
       if (n.nodeType === 3) { out += n.nodeValue; return; }
       if (!isEl(n) || n.matches('button,svg,style,.cm-gutters,.linenumber,.react-syntax-highlighter-line-number,.sr-only')) return;
       if (n.tagName === 'BR') { if (!(n.parentElement.matches('.cm-line') && n.parentElement.childNodes.length === 1)) out += '\n'; return; }
-      const line = n.matches('.cm-line, div, tr, li');
+      const line = n.matches('.cm-line, div, tr, li') || (live && n.isConnected && /^(block|flex|grid|table-row|list-item)$/.test(getComputedStyle(n).display));
       if (line && out && !out.endsWith('\n')) out += '\n';
       const before = out.length;
       n.childNodes.forEach(walk);
@@ -168,8 +168,18 @@ export function htmlToMarkdown(root) {
     return t.replace(/\s+/g, ' ').trim();
   }
   const codeOwner = new Map(); // wrapping element -> {pre, lang}
+  // Some sites draw a code block without <pre>: a <code> that keeps its line breaks and stands on its own.
+  function standsAlone(c) {
+    if (c.closest('pre,.katex') || c.parentElement.closest('code') || !c.textContent.trim()) return false;
+    if (/\n/.test(c.textContent.trim())) return !live || /^(pre|break-spaces)/.test(getComputedStyle(c).whiteSpace);
+    if (!live) return false;
+    const cs = getComputedStyle(c); if (!/^(pre|break-spaces)/.test(cs.whiteSpace)) return false;
+    return !cs.display.startsWith('inline') || !!c.querySelector('br') || [...c.children].some((k) => /^(block|flex|grid)$/.test(getComputedStyle(k).display));
+  }
   function planCode() {
-    for (const pre of root.querySelectorAll('pre')) {
+    const roots = [...root.querySelectorAll('pre'), ...[...root.querySelectorAll('code')].filter(standsAlone)];
+    const inside = (p) => roots.filter((x) => p.contains(x)).length;
+    for (const pre of roots) {
       if (pre.closest('.katex') || pre.parentElement.closest('pre')) continue;
       const inner = pre.querySelector('.cm-content') || pre.querySelector('code') || pre;
       const cls = [inner, pre, ...pre.querySelectorAll('code')].map((e) => (e.getAttribute('class') || '') + ' ' + (e.getAttribute('data-language') ? 'language-' + e.getAttribute('data-language') : '')).join(' ');
@@ -177,7 +187,7 @@ export function htmlToMarkdown(root) {
       if (!lang && inner !== pre) lang = langName(leftover(pre, inner)) || '';
       let owner = pre;
       for (let p = pre.parentElement; p && p !== root && root.contains(p); p = p.parentElement) {
-        if (/^(LI|BLOCKQUOTE|P|TD|TH|UL|OL)$/.test(p.tagName) || p.querySelectorAll('pre').length !== 1) break;
+        if (/^(LI|BLOCKQUOTE|P|TD|TH|UL|OL)$/.test(p.tagName) || inside(p) !== 1) break;
         const rest = leftover(p, pre);
         if (rest && langName(rest) == null && !p.matches('code-block')) break;
         if (rest && !lang) lang = langName(rest) || '';
@@ -185,6 +195,7 @@ export function htmlToMarkdown(root) {
       }
       codeOwner.set(owner, { inner, lang: LANG_FIX[lang.toLowerCase()] ?? lang.toLowerCase() });
     }
+    for (const b of [...boxes.keys()]) if ([...codeOwner.keys()].some((o) => o.contains(b))) boxes.delete(b); // the frame belongs to the code block
     for (const cb of root.querySelectorAll('code-block')) {
       if (cb.querySelector('pre') || codeOwner.has(cb)) continue;
       const inner = cb.querySelector('code'); if (inner) codeOwner.set(cb, { inner, lang: langName(leftover(cb, inner)) || '' });
